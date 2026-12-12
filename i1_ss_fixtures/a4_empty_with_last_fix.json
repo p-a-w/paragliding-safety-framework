@@ -1,0 +1,18 @@
+[
+  {
+    "i1_version": "1.0",
+    "pipeline": "ss",
+    "session_id": "fixture-a4",
+    "window": {
+      "end_unix": 1710000600,
+      "duration_s": 900
+    },
+    "points": [],
+    "last_fix_before_window": {
+      "t": 1709999600,
+      "lat": 46.82,
+      "lng": 8.4,
+      "alt_m": 1200.0
+    }
+  }
+]

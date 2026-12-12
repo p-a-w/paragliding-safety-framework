@@ -1,0 +1,13 @@
+[
+  {
+    "i1_version": "1.0",
+    "pipeline": "ss",
+    "session_id": "fixture-a3",
+    "window": {
+      "end_unix": 1710000600,
+      "duration_s": 900
+    },
+    "points": [],
+    "last_fix_before_window": null
+  }
+]
