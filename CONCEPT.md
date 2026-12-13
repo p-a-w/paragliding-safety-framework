@@ -4,7 +4,7 @@ Public concept for the current slice. Early draft, not a finished safety system.
 
 The framework can hint at a possible emergency. It does not claim to detect or rule out accidents.
 
-This file is the open contract: pipeline, I1-SS, I2, and the synthetic fixtures. It is not a tracking product, and it does not describe any platform's database or alarm channels.
+This file is the open contract: pipeline, I1-SS, I2, and the synthetic fixtures. One later section reports a real-world replay. That report is not part of the contract. It is not a tracking product, and it does not describe any platform's database or alarm channels.
 
 ## Pipeline
 
@@ -237,6 +237,34 @@ P1–P18 are the checked suite. `--self-test` reads those files and checks the t
 `a7_single_object.json` is also checked, but only for file shape. It is one I1 object, not a JSON array. The self-test confirms the CLI accepts that shape and still returns one I2 object. The track inside is not a separate case.
 
 `a1`–`a6` and `a8` are leftover samples from an earlier draft. The self-test does not open them. They are not part of this contract. The name `a8_v11_speed` does not mean a second schema.
+
+## Real-world data tests
+
+The tables above are the contract. This section is not. It is one replay, run after the fact. The tracks are not in this repository. `--self-test` does not check these numbers.
+
+On 12 December 2026, `analyze_i1_ss.php` 1.0.0 was run on stored live-tracking GPS from one race day: Jura Hike & Fly, Swiss Championship 2026, day 1 (1 May 2026). Judgement id was `ss-v0.2`, the rules in this document. Input was the track those athletes already sent for live tracking: time, position, and altitude when the app had it. No gyroscope. No accelerometer. No extra sensor. No extra action from the athlete. I'm OK was not part of this run.
+
+Flagged means at least one window that day is `critical_suspect`. `watch` is not a flag.
+
+67 athletes with a race track. 2 known crashes. 65 without.
+
+| | crash | no crash |
+|---|---|---|
+| flagged | 2 | 4 |
+| not flagged | 0 | 61 |
+
+| Measure | Result |
+|---|---|
+| Recall | 2/2 (100%) |
+| False negatives | 0 |
+| False-positive rate | 4/65 (~6%) |
+| Precision | 2/6 (about 1 in 3 flags was a crash) |
+
+Both known crashes were found. Four other athletes would have been checked as well. Prefer a spare check over a missed crash.
+
+Two incidents is a small base. Crash tracks are rare, which is why the sample is small, and why zero misses on this day is not a guarantee. The first rule of this file still holds: the framework can hint at a possible emergency. It does not claim to detect or rule out accidents.
+
+Even so, this is an early slice, and the result did not ask anything new of the athletes. From GPS that live tracking already collects, both known crashes were flagged, and 61 of 65 athletes with no crash stayed clear.
 
 ## Run
 

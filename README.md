@@ -1,58 +1,125 @@
 # Paragliding Safety Framework
 
-Open contracts and analysis for paragliding safety (no acro). Not a tracking app.
+**An open-source, platform-independent analysis component for paragliding safety.**
 
-**Status:** early public draft. The framework can hint at a possible emergency. It does not claim to detect or rule out accidents.
+The Paragliding Safety Framework (PGSF) analyses recent flight-tracking data and looks for movement patterns that may indicate a possible emergency. It returns a structured assessment that a tracking platform can use in its own safety workflow.
+
+PGSF is **not a tracking app**. It does not confirm or rule out an accident; it provides an additional signal for human review.
+
+> **Project status:** early public development. The current implementation is server-side and focuses on non-acro paragliding. It has not been certified as a safety system and must not be used as the sole basis for rescue or emergency decisions.
+
+## Why this project exists
+
+When a pilot has an accident, it may take time before someone notices that something is wrong. The pilot may be unable to make an emergency call, and other people may not have seen the incident.
+
+Flight-tracking data is often already being collected. Changes in movement may provide useful additional information — for example, strong sink followed by stillness or a loss of track updates.
+
+Such a pattern does not prove that an accident has happened. A normal landing, packing up, a temporary loss of signal or a failed app can produce similar data. PGSF therefore does not make an automatic rescue decision. It identifies situations that may deserve a closer look.
+
+## Already in practical use
+
+The current server-side analysis is integrated into [Hike n Fly Live Tracking](https://hike-n-fly.ch/). It provides an additional layer of safety monitoring for races and training sessions that use the platform's live tracking.
+
+When pilots are already sending their position through the platform, no separate tracking app or additional pilot action is needed for this analysis. The platform uses the result in its own Safety Dashboard and decides how it should be handled.
+
+This is one practical use of the framework. The aim is to make the analysis reusable by other tracking platforms and projects as well.
+
+## How it works
 
 ```text
-[ Data ]  -- I1 -->  [ Analysis ]  -- I2 -->  [ Alarm ]
+[Tracking data]
+      │
+      ▼
+[Platform data adapter] -- I1-SS --> [PGSF analysis] -- I2 --> [Platform safety workflow]
+                                                                    │
+                                                                    ▼
+                                                          review / alert / action
 ```
 
-This repository owns **I1**, **I2**, and **Analysis**. Data sources and alarm channels stay with each platform.
+1. **Data:** A tracking platform collects position updates. Its adapter prepares the relevant data in the PGSF input format, **I1**.
+2. **Analysis:** PGSF analyses one pilot's recent movement history and produces a structured result, **I2**.
+3. **Platform workflow:** The platform decides what to do — for example, show the result on a dashboard, ask someone to check the situation, or trigger an alert under its own procedures.
 
-Contracts, Stage 1/2 rules, and fixture expectations: [CONCEPT.md](CONCEPT.md).
+The separation is intentional. PGSF does not need to know where the track data comes from, and it does not send emails, SMS messages or other alerts. A platform can integrate the analysis without replacing its existing tracking, mapping or notification system.
 
-## In this project
+## What the current analysis looks for
 
-- **I1-SS** — one session, one time window of track points (plus optional I'm OK)
-- **I2** — a judgement: level, indicators, uncertainty, action class
-- **SS-Analysis** — file in, file out; no database
-- Synthetic fixtures and expected I2 results
+The current server-side implementation uses a default observation window of **15 minutes**. It identifies movement phases such as flying, strong sink, walking or running, stillness, and missing track data. It then assesses how those phases relate to one another. For example, strong sink followed by stillness or a prolonged loss of track updates is more concerning than a normal pause after walking.
 
-## Not in this project
+The result includes a level, indicators describing the observed situation, an uncertainty value and an action class (`none`, `review` or `escalate`). The action class is guidance for the integrating platform; it does not trigger an alert by itself.
 
-- Tracking apps, live maps, race backends
-- Databases, credentials, personal flight or user data
-- How a platform maps its API onto I1 (Data adapter)
-- How a platform sends mail, SMS, or dashboard alerts (Alarm adapter)
-
-## Current slice
-
-| Piece | Version |
+| Level | Meaning in the current implementation |
 |---|---|
-| I1-SS | 1.2 |
-| I2 fields | 0.1 |
-| Analysis Stage 1, movement trace | `ss-stage1-v0.2` |
-| Analysis Stage 2, judgement | `ss-v0.2` |
+| `normal` | No inactive phase requiring review was identified; this can include continued movement or walking. |
+| `watch` | The track became inactive after flight, or there is no clear recent movement. This needs context and may simply be a landing, packing, loss of signal or app failure. |
+| `critical_suspect` | Strong sink was followed by stillness or missing track data. This is a more concerning pattern that may call for escalation under the platform's own procedures. |
+| `warning` | Defined in the output contract, but not assigned by the current analysis version. |
 
-Not started here: I1-CS, IMU, nearby-pilot summaries, client analysis.
+These levels are **indications, not diagnoses**. `watch` does not mean that an accident has happened, and `critical_suspect` is not proof of an accident. The uncertainty and indicators help the platform make a proportionate decision.
 
-Default I1 window is **15 minutes**. Missing values are omitted, never written as `0`.
+## What this repository contains
 
-## Check
+This repository contains:
 
-PHP 8.0 or newer.
+- **I1-SS** — the input contract for one pilot's track window, with optional fields such as ground speed and an `I'm OK` timestamp;
+- **I2** — the output contract, including level, indicators, uncertainty and action class;
+- **SS Analysis** — a stateless PHP command-line tool that reads I1 and writes I2;
+- **Synthetic fixtures** — sample inputs and expected results used by the self-test.
 
-```text
+The analysis is deliberately stateless: it reads input and produces output. It does not need a database or a connection to a tracking platform.
+
+The repository does **not** contain tracking apps, live maps, race backends, platform databases, platform-specific data or alarm adapters, personal flight data, or rescue procedures. Those parts remain the responsibility of the platform or organisation integrating PGSF.
+
+## Current status and limitations
+
+| Component | Current version / status |
+|---|---|
+| Input contract | I1-SS 1.2 |
+| Output contract | I2 0.1 |
+| Stage 1 — movement trace | `ss-stage1-v0.2` |
+| Stage 2 — judgement | `ss-v0.2` |
+| Execution | Server-side, stateless PHP CLI |
+
+The default observation window is 15 minutes, but its length is supplied in the input package and is not hard-coded in the analysis.
+
+The current implementation does not determine height above ground, interpret terrain or local context, or use data from nearby pilots. Acro flight is outside the current scope. Client-side analysis, IMU data such as acceleration or rotation, and a complete personal emergency-contact service are **not implemented**. They are possible future directions, not current features.
+
+For the exact input and output fields, analysis rules, limitations and test cases, see [CONCEPT.md](CONCEPT.md).
+
+## Try the self-test
+
+Requirements: **PHP 8.0 or newer**.
+
+```bash
+git clone https://github.com/p-a-w/paragliding-safety-framework.git
+cd paragliding-safety-framework
 php analyze_i1_ss.php --self-test
 ```
 
-Last line should be `self-test ok`.
+The final line should be `self-test ok`. To inspect the command-line options, run `php analyze_i1_ss.php --help`. The analyser accepts an I1-SS JSON input file and writes an I2 JSON result; see [CONCEPT.md](CONCEPT.md) and the synthetic fixtures for examples.
+
+## How you can contribute
+
+The project needs more than code. Feedback from pilots, safety specialists, race organisers and tracking-platform developers is just as useful.
+
+You can help by reviewing the concept, identifying missing scenarios or possible false alarms, suggesting synthetic test cases, improving the analysis or documentation, or exploring an integration with another tracking platform.
+
+**A small first contribution is enough:** read [CONCEPT.md](CONCEPT.md) and open a GitHub issue with one question, one weakness or one scenario you think the framework should address. You do not need to be a developer to take part.
+
+### Incident tracks and test data
+
+Real incident and near-miss tracks can be valuable for validation. If you can help with suitable IGC files, open a GitHub issue asking for a private contact channel. The maintainer can then agree a safe and appropriate way to share and anonymise the data.
+
+**Do not upload real flight tracks, personal data, names or phone numbers to this repository or to public issues.** The repository uses synthetic test data only. Do not share another pilot's track without their permission.
+
+### Code contributions
+
+Pull requests against `main` are welcome. Please use synthetic I1 data in tests and keep real-world personal data out of the repository. For questions or proposals, open a GitHub issue without attaching private tracks or personal information.
 
 ## Licence
 
-MIT. See [LICENSE](LICENSE).
+The project is released under the [MIT Licence](LICENSE).
 
-## Contributing
+---
 
-Pull requests against `main`. Do not commit real tracks, names, or phone numbers. Use synthetic I1 only.
+**A practical starting point:** read this page for the purpose and current scope, then see [CONCEPT.md](CONCEPT.md) for the technical contracts and the precise behaviour of the current implementation.
