@@ -2,13 +2,13 @@
 /**
  * Paragliding Safety Framework — server-side I1→I2 analysis (CLI).
  *
- * @version 1.0.0
+ * @version 1.0.1
  *
- * Accepts I1-SS tracking windows as JSON (schemas 1.0, 1.1, and 1.2) and emits I2-SS
- * security assessment JSON (schema 0.1). Processing is two-stage in one process:
- * Stage 1 segments the window into movement classes (walk, flight, strong sink, still,
- * gap); Stage 2 applies framework decision rules and sets level, indicators, modifiers,
- * uncertainty, and action_class.
+ * Accepts one I1-SS 1.2 window (JSON) and emits I2 JSON (schema 0.1).
+ * Analysis is two stages in one process: Stage 1 labels movement
+ * (walk, flight, strong sink, still, gap); Stage 2 writes the judgement
+ * (level, indicators, modifiers, uncertainty, action_class).
+ * Optional fields such as speed_kmh and imok may be omitted. That is still 1.2.
  *
  * Designed as a stateless worker: no database, no HTTP. Intended for cron jobs, batch
  * pipelines, or ad-hoc inspection. Use --verbose for a Stage 1 movement summary on STDERR;
@@ -146,9 +146,8 @@ function validate_i1_ss(mixed $pkg): array
     if (!is_array($pkg)) {
         throw new InvalidArgumentException('I1 package must be a JSON object.');
     }
-    $i1Version = $pkg['i1_version'] ?? null;
-    if ($i1Version !== '1.0' && $i1Version !== '1.1' && $i1Version !== '1.2') {
-        throw new InvalidArgumentException('Invalid or missing i1_version (expected "1.0", "1.1", or "1.2").');
+    if (($pkg['i1_version'] ?? null) !== '1.2') {
+        throw new InvalidArgumentException('Invalid or missing i1_version (expected "1.2").');
     }
     if (($pkg['pipeline'] ?? null) !== 'ss') {
         throw new InvalidArgumentException('Invalid or missing pipeline (expected "ss").');
@@ -257,7 +256,7 @@ function validate_i1_ss(mixed $pkg): array
     }
 
     $out = [
-        'i1_version' => $i1Version,
+        'i1_version' => '1.2',
         'pipeline' => 'ss',
         'session_id' => $pkg['session_id'],
         'window' => ['end_unix' => $endUnix, 'duration_s' => $durationS],
@@ -269,6 +268,28 @@ function validate_i1_ss(mixed $pkg): array
     }
 
     return $out;
+}
+
+/**
+ * True for a JSON array (keys 0..n-1), false for a JSON object.
+ * Same rule as array_is_list(), which needs PHP 8.1.
+ *
+ * @param array<mixed> $value
+ */
+function is_json_list(array $value): bool
+{
+    if ($value === []) {
+        return true;
+    }
+    $i = 0;
+    foreach ($value as $key => $_) {
+        if ($key !== $i) {
+            return false;
+        }
+        $i++;
+    }
+
+    return true;
 }
 
 /**
@@ -287,7 +308,7 @@ function load_i1_ss(string $path): array
     if ($decoded === null && json_last_error() !== JSON_ERROR_NONE) {
         throw new InvalidArgumentException('Invalid JSON: ' . json_last_error_msg());
     }
-    if (is_array($decoded) && array_is_list($decoded)) {
+    if (is_array($decoded) && is_json_list($decoded)) {
         $packages = [];
         foreach ($decoded as $item) {
             $packages[] = validate_i1_ss($item);
@@ -1003,7 +1024,7 @@ function self_test(): int
     }
     $raw = file_get_contents($a7Path);
     $decoded = json_decode($raw ?: '', true);
-    if (!is_array($decoded) || array_is_list($decoded)) {
+    if (!is_array($decoded) || is_json_list($decoded)) {
         fwrite(STDERR, "A7 failed: fixture must be a single I1 object, not an array\n");
         return 1;
     }

@@ -10,6 +10,8 @@ Open contracts and analysis for paragliding safety (no acro). Not a tracking app
 
 This repository owns **I1**, **I2**, and **Analysis**. Data sources and alarm channels stay with each platform.
 
+Contracts, Stage 1/2 rules, and fixture expectations: [CONCEPT.md](CONCEPT.md).
+
 ## In this project
 
 - **I1-SS** — one session, one time window of track points (plus optional I'm OK)
@@ -28,14 +30,24 @@ This repository owns **I1**, **I2**, and **Analysis**. Data sources and alarm ch
 
 | Piece | Version |
 |---|---|
-| I1-SS | 1.0 / 1.1 / 1.2 |
+| I1-SS | 1.2 |
 | I2 fields | 0.1 |
-| Stage 1 movement trace | `ss-stage1-v0.2` |
-| Stage 2 judgement | `ss-v0.2` |
+| Analysis Stage 1, movement trace | `ss-stage1-v0.2` |
+| Analysis Stage 2, judgement | `ss-v0.2` |
 
 Not started here: I1-CS, IMU, nearby-pilot summaries, client analysis.
 
 Default I1 window is **15 minutes**. Missing values are omitted, never written as `0`.
+
+## Check
+
+PHP 8.0 or newer.
+
+```text
+php analyze_i1_ss.php --self-test
+```
+
+Last line should be `self-test ok`.
 
 ## Licence
 
