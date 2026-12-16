@@ -80,7 +80,7 @@ Not in this slice: course, horizontal accuracy, height above ground, nearby pilo
   "i1_version": "1.2",
   "pipeline": "ss",
   "session_id": "example",
-  "window": { "end_unix": 1710000600, "duration_s": 900 },
+  "window": { "end_unix": 1710000600, "duration_s": 300 },
   "points": [
     { "t": 1710000000, "lat": 46.82101, "lng": 8.40212, "speed_kmh": 28 }
   ],
@@ -95,7 +95,7 @@ With I'm OK. Without a statement, omit `imok`:
   "i1_version": "1.2",
   "pipeline": "ss",
   "session_id": "example",
-  "window": { "end_unix": 1710000600, "duration_s": 900 },
+  "window": { "end_unix": 1710000600, "duration_s": 300 },
   "points": [
     { "t": 1710000000, "lat": 46.82101, "lng": 8.40212, "speed_kmh": 28 }
   ],
@@ -189,7 +189,7 @@ One object per session. Analysis does not know alarm channels.
   "pipeline": "ss",
   "algo_version": "ss-v0.2",
   "session_id": "example",
-  "window": { "end_unix": 1710000600, "duration_s": 900 },
+  "window": { "end_unix": 1710000600, "duration_s": 300 },
   "level": "watch",
   "indicators": ["standstill"],
   "modifiers": [],
@@ -242,7 +242,7 @@ P1–P18 are the checked suite. `--self-test` reads those files and checks the t
 
 The tables above are the contract. This section is not. It is one replay, run after the fact. The tracks are not in this repository. `--self-test` does not check these numbers.
 
-On 12 December 2026, `analyze_i1_ss.php` 1.0.0 was run on stored live-tracking GPS from one race day: Jura Hike & Fly, Swiss Championship 2026, day 1 (1 May 2026). Judgement id was `ss-v0.2`, the rules in this document. Input was the track those athletes already sent for live tracking: time, position, and altitude when the app had it. No gyroscope. No accelerometer. No extra sensor. No extra action from the athlete. I'm OK was not part of this run.
+On 12 December 2026, `analyze_i1_ss.php` 1.0.0 was run on stored live-tracking GPS from one race day: Jura Hike & Fly, Swiss Championship 2026, day 1 (1 May 2026), with **15-minute** windows (`duration_s` 900). The default feeder window is **5 minutes** (`duration_s` 300) from script **1.0.2** onward. Judgement id was `ss-v0.2`, the rules in this document. Input was the track those athletes already sent for live tracking: time, position, and altitude when the app had it. No gyroscope. No accelerometer. No extra sensor. No extra action from the athlete. I'm OK was not part of this run.
 
 Flagged means at least one window that day is `critical_suspect`. `watch` is not a flag.
 
