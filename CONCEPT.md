@@ -45,7 +45,7 @@ Not started: I1-CS, IMU, nearby-pilot summaries, client analysis.
 - One package is one session and one window. Input may be one JSON object or an array of objects. Output is always an array of I2 objects, same order.
 - Invalid I1 produces no I2. The CLI exits with an error.
 
-Default window length is **15 minutes** (`duration_s` 900). Analysis reads the length from the package. It does not hard-code it.
+Default window length is **5 minutes** (`duration_s` 300). Analysis reads the length from the package. It does not hard-code it.
 
 Times are absolute Unix seconds. Not deltas from `end_unix`.
 

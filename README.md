@@ -44,7 +44,7 @@ The separation is intentional. PGSF does not need to know where the track data c
 
 ## What the current analysis looks for
 
-The current server-side implementation uses a default observation window of **15 minutes**. It identifies movement phases such as flying, strong sink, walking or running, stillness, and missing track data. It then assesses how those phases relate to one another. For example, strong sink followed by stillness or a prolonged loss of track updates is more concerning than a normal pause after walking.
+The current server-side implementation uses a default observation window of **5 minutes**. It identifies movement phases such as flying, strong sink, walking or running, stillness, and missing track data. It then assesses how those phases relate to one another. For example, strong sink followed by stillness or a prolonged loss of track updates is more concerning than a normal pause after walking.
 
 The result includes a level, indicators describing the observed situation, an uncertainty value and an action class (`none`, `review` or `escalate`). The action class is guidance for the integrating platform; it does not trigger an alert by itself.
 
@@ -80,7 +80,7 @@ The repository does **not** contain tracking apps, live maps, race backends, pla
 | Stage 2 — judgement | `ss-v0.2` |
 | Execution | Server-side, stateless PHP CLI |
 
-The default observation window is 15 minutes, but its length is supplied in the input package and is not hard-coded in the analysis.
+The default observation window is 5 minutes, but its length is supplied in the input package and is not hard-coded in the analysis.
 
 The current implementation does not determine height above ground, interpret terrain or local context, or use data from nearby pilots. Acro flight is outside the current scope. Client-side analysis, IMU data such as acceleration or rotation, and a complete personal emergency-contact service are **not implemented**. They are possible future directions, not current features.
 

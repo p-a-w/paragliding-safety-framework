@@ -2,7 +2,7 @@
 /**
  * Paragliding Safety Framework — server-side I1→I2 analysis (CLI).
  *
- * @version 1.0.1
+ * @version 1.0.2
  *
  * Accepts one I1-SS 1.2 window (JSON) and emits I2 JSON (schema 0.1).
  * Analysis is two stages in one process: Stage 1 labels movement
@@ -27,6 +27,8 @@ if (PHP_SAPI !== 'cli') {
 
 const ALGO_VERSION = 'ss-v0.2';
 const STAGE2_TRAILING_GAP_IGNORE_S = 60;
+/** Default I1-SS window length (seconds) for feeders; analysis always uses package window.duration_s. */
+const DEFAULT_WINDOW_DURATION_S = 300;
 const STAGE1_VERSION = 'ss-stage1-v0.2';
 
 const SPEED_FLIGHT_KMH = 13.0;
