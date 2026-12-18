@@ -26,7 +26,7 @@ Server-side (SS) and a future client-side (CS) pipeline share the idea. They are
 
 ## What this repository owns
 
-- I1-SS 1.2
+- I1-SS 2.0
 - I2 fields 0.1
 - SS-Analysis: file in, file out, no database (`analyze_i1_ss.php`)
 - Synthetic fixtures and the expectations checked by `--self-test`
@@ -51,11 +51,11 @@ Times are absolute Unix seconds. Not deltas from `end_unix`.
 
 ## I1-SS
 
-`i1_version` is `"1.2"`. `speed_kmh` and `imok` are optional fields of that version. Omit them when unknown. That is not an older schema.
+`i1_version` is `"2.0"`. Version 2.0 removes the unused required field `last_fix_before_window` from 1.2; feeders must not send it (unknown fields are ignored). `speed_kmh` and `imok` are optional. Omit them when unknown.
 
 | Field | Required | Meaning |
 |---|---|---|
-| `i1_version` | yes | `"1.2"` |
+| `i1_version` | yes | `"2.0"` |
 | `pipeline` | yes | `"ss"` |
 | `session_id` | yes | Opaque string |
 | `window.end_unix` | yes | Right edge of the window, Unix seconds |
@@ -65,11 +65,8 @@ Times are absolute Unix seconds. Not deltas from `end_unix`.
 | `points[].lat`, `points[].lng` | yes | WGS84 decimal degrees |
 | `points[].alt_m` | no | Metres. Omit if unknown |
 | `points[].speed_kmh` | no | Ground speed, km/h. Omit if unknown |
-| `last_fix_before_window` | yes | Last point before the window, same point shape, or `null` |
 | `imok` | no | Last known I'm OK for this session. Omit the key if there is none |
 | `imok.t` | yes, if `imok` is present | Unix seconds, absolute. May be before the window |
-
-`points: []` and `last_fix_before_window: null` means Data has no older point. No extra flag.
 
 I'm OK is data, not an alarm override. Data passes the last known statement and does not drop it for being old. Analysis Stage 1 does not read it. Analysis Stage 2 may only downgrade. No statement is not evidence of an accident. One object, not a list. No location on the tap.
 
@@ -77,14 +74,13 @@ Not in this slice: course, horizontal accuracy, height above ground, nearby pilo
 
 ```json
 {
-  "i1_version": "1.2",
+  "i1_version": "2.0",
   "pipeline": "ss",
   "session_id": "example",
   "window": { "end_unix": 1710000600, "duration_s": 300 },
   "points": [
     { "t": 1710000000, "lat": 46.82101, "lng": 8.40212, "speed_kmh": 28 }
-  ],
-  "last_fix_before_window": null
+  ]
 }
 ```
 
@@ -92,14 +88,13 @@ With I'm OK. Without a statement, omit `imok`:
 
 ```json
 {
-  "i1_version": "1.2",
+  "i1_version": "2.0",
   "pipeline": "ss",
   "session_id": "example",
   "window": { "end_unix": 1710000600, "duration_s": 300 },
   "points": [
     { "t": 1710000000, "lat": 46.82101, "lng": 8.40212, "speed_kmh": 28 }
   ],
-  "last_fix_before_window": null,
   "imok": { "t": 1710000500 }
 }
 ```

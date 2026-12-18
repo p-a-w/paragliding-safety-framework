@@ -2,13 +2,13 @@
 /**
  * Paragliding Safety Framework — server-side I1→I2 analysis (CLI).
  *
- * @version 1.0.2
+ * @version 1.0.3
  *
- * Accepts one I1-SS 1.2 window (JSON) and emits I2 JSON (schema 0.1).
+ * Accepts one I1-SS 2.0 window (JSON) and emits I2 JSON (schema 0.1).
  * Analysis is two stages in one process: Stage 1 labels movement
  * (walk, flight, strong sink, still, gap); Stage 2 writes the judgement
  * (level, indicators, modifiers, uncertainty, action_class).
- * Optional fields such as speed_kmh and imok may be omitted. That is still 1.2.
+ * Optional fields such as speed_kmh and imok may be omitted. That is still 2.0.
  *
  * Designed as a stateless worker: no database, no HTTP. Intended for cron jobs, batch
  * pipelines, or ad-hoc inspection. Use --verbose for a Stage 1 movement summary on STDERR;
@@ -148,8 +148,8 @@ function validate_i1_ss(mixed $pkg): array
     if (!is_array($pkg)) {
         throw new InvalidArgumentException('I1 package must be a JSON object.');
     }
-    if (($pkg['i1_version'] ?? null) !== '1.2') {
-        throw new InvalidArgumentException('Invalid or missing i1_version (expected "1.2").');
+    if (($pkg['i1_version'] ?? null) !== '2.0') {
+        throw new InvalidArgumentException('Invalid or missing i1_version (expected "2.0").');
     }
     if (($pkg['pipeline'] ?? null) !== 'ss') {
         throw new InvalidArgumentException('Invalid or missing pipeline (expected "ss").');
@@ -176,14 +176,6 @@ function validate_i1_ss(mixed $pkg): array
     if (!array_key_exists('points', $pkg) || !is_array($pkg['points'])) {
         throw new InvalidArgumentException('Missing points array.');
     }
-    if (!array_key_exists('last_fix_before_window', $pkg)) {
-        throw new InvalidArgumentException('Missing last_fix_before_window.');
-    }
-    $lastFix = $pkg['last_fix_before_window'];
-    if ($lastFix !== null && !is_array($lastFix)) {
-        throw new InvalidArgumentException('last_fix_before_window must be null or an object.');
-    }
-
     $windowStart = $endUnix - $durationS;
     $prevT = null;
     $normalizedPoints = [];
@@ -225,23 +217,6 @@ function validate_i1_ss(mixed $pkg): array
         $normalizedPoints[] = $norm;
     }
 
-    $normalizedLast = null;
-    if ($lastFix !== null) {
-        foreach (['t', 'lat', 'lng'] as $key) {
-            if (!array_key_exists($key, $lastFix)) {
-                throw new InvalidArgumentException('last_fix_before_window missing ' . $key . '.');
-            }
-        }
-        $normalizedLast = [
-            't' => (int) $lastFix['t'],
-            'lat' => (float) $lastFix['lat'],
-            'lng' => (float) $lastFix['lng'],
-        ];
-        if (array_key_exists('speed_kmh', $lastFix) && $lastFix['speed_kmh'] !== null && is_numeric($lastFix['speed_kmh'])) {
-            $normalizedLast['speed_kmh'] = (float) $lastFix['speed_kmh'];
-        }
-    }
-
     $normalizedImok = null;
     if (array_key_exists('imok', $pkg) && $pkg['imok'] !== null) {
         if (!is_array($pkg['imok'])) {
@@ -258,12 +233,11 @@ function validate_i1_ss(mixed $pkg): array
     }
 
     $out = [
-        'i1_version' => '1.2',
+        'i1_version' => '2.0',
         'pipeline' => 'ss',
         'session_id' => $pkg['session_id'],
         'window' => ['end_unix' => $endUnix, 'duration_s' => $durationS],
         'points' => $normalizedPoints,
-        'last_fix_before_window' => $normalizedLast,
     ];
     if ($normalizedImok !== null) {
         $out['imok'] = $normalizedImok;
@@ -1137,12 +1111,11 @@ function self_test(): int
             ];
         }
         $i1WalkStillWalk = [
-            'i1_version' => '1.2',
+            'i1_version' => '2.0',
             'pipeline' => 'ss',
             'session_id' => 'self-test-walk-still-walk',
             'window' => ['end_unix' => $endUnix, 'duration_s' => $durationS],
             'points' => $points,
-            'last_fix_before_window' => null,
         ];
         $i1WalkStillWalk = validate_i1_ss($i1WalkStillWalk);
         $results = analyze_packages([$i1WalkStillWalk], true);
