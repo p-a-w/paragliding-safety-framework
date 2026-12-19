@@ -33,7 +33,7 @@ Server-side (SS) and client-side (CS) pipelines share the same idea. They are no
 
 Not here: tracking apps, live maps, race backends, databases, credentials, personal flight or user data, data adapters, or alarm adapters.
 
-The repository contains contracts, analysis logic, and a reference implementation for the server-side pipeline (PHP CLI). A client-side reference implementation does not yet exist.
+The repository contains contracts, analysis logic, and a reference implementation for both the server-side (PHP CLI) and client-side pipelines.
 
 ## Rules that apply to both contracts
 
@@ -275,7 +275,7 @@ php analyze_i1_ss.php --in=path/to/i1.json --verbose
 
 `--self-test` prints `self-test ok` and exits 0 when P1–P18 and the single-object load match this document.
 
-## Client-side pipeline (CS) – Version 1.0 (preliminary)
+## Client-side pipeline (CS) – Version 1.0
 
 This section documents the intended shape of the client-side analysis for the first version. It is deliberately kept close to the server-side pipeline.
 
@@ -290,11 +290,7 @@ This section documents the intended shape of the client-side analysis for the fi
 - Acceleration / IMU fields are **not** part of I1-CS in V1.0. They are left for later versions.
 - Stage 1 and Stage 2 logic remain the same where possible. The only structural simplification is the absence of the trailing-gap case.
 
-**Roadmap / Future directions**
-- Medium term: acceleration / IMU data (exact consolidation level still open — e.g. max magnitude per window vs. full series).
-- Longer term: possible additional sensors (barometer etc.) only if they prove useful.
-
-The I1-CS contract and the CS analysis logic are already defined in this document.
+The I1-CS contract and the CS analysis logic (v1.0) are defined in this document. Later versions may add IMU data.
 
 ## I1-CS
 
@@ -369,26 +365,38 @@ Key differences and simplifications:
 
 All other rules (`warning` level remains unused in this slice, etc.) apply unchanged.
 
-## CS Fixtures (preliminary)
+## CS Fixtures
 
-Because the client-side pipeline has no trailing gap, many SS fixtures produce different results on CS. The table below shows a reduced, preliminary set of CS fixtures that highlight the relevant differences.
+Synthetic only. `i1_cs_fixtures/`. No real tracks.
 
-The columns and meaning are the same as in the SS fixture table.
+C1–C18 are the checked suite for `analyze_i1_cs.php --self-test` (when implemented). Each case is derived from the matching SS fixture P1–P18 by dropping the server upload trailing gap: the window ends on the last GPS point, with `duration_s` shortened so the window left edge is unchanged. Interior gaps and jumps behave like SS. Stage 1 does not emit a trailing `gap` segment on CS.
 
-| ID | Stage 1 labels | level | indicators | modifiers | uncertainty | action_class | Notes (CS vs SS) |
-|----|----------------|-------|------------|-----------|-------------|--------------|------------------|
-| C1 | flight, still | `watch` | `standstill` | | `high` | `review` | No trailing gap → still after flight is `watch` (same as SS with long gap) |
-| C2 | flight, sink_strong, still | `critical_suspect` | `standstill` | | `medium` | `escalate` | Sink followed by stillness (no gap) |
-| C3 | flight | `normal` | `movement` | | `low` | `none` | Active flight at end of window → normal |
-| C4 | still | `watch` | `standstill` | | `high` | `review` | Entire window still, no active phase |
-| C5 | walk, still | `normal` | `movement` | | `low` | `none` | Walk then pause |
-| C6 | flight, sink_strong, flight | `normal` | `movement` | | `low` | `none` | Flight resumes after short sink |
-| C7 | flight, gap, flight | `normal` | `movement` | | `low` | `none` | Interior gap, flight continues |
-| C8 | flight, still, gap | `watch` | `standstill` | | `high` | `review` | Gap after still (interior gap relevant) |
-| C9 | flight, still | `normal` | `movement` | `imok` | `low` | `none` | `imok` in inactive tail |
-| C10 | flight, still | `watch` | `standstill` | | `high` | `review` | Same as C1, but `imok` before the inactive phase |
+Each fixture file is one I1 object (not a JSON array). The SS suite uses an array wrapper for the same tracks; shape loading is covered by `ca7_single_object.json`, analogous to `a7_single_object.json` on SS.
 
-These fixtures are preliminary. A full CS fixture suite can be derived later from the SS P1–P18 cases by removing the trailing-gap dimension.
+| ID | File | Stage 1 labels | level | indicators | modifiers | uncertainty | action_class | Notes (vs matching SS case) |
+|---|---|---|---|---|---|---|---|---|
+| C1 | `c1_walk_still.json` | walk, still | `normal` | `movement` | | `low` | `none` | Same as P1 |
+| C2 | `c2_flight_still.json` | flight, still | `watch` | `standstill` | | `high` | `review` | P2: no trailing gap → `standstill` not `no_data` |
+| C3 | `c3_flight_sink_still.json` | flight, sink_strong, still | `critical_suspect` | `standstill` | | `medium` | `escalate` | P3: inactive tail ends `still` |
+| C4 | `c4_flight_end.json` | flight | `normal` | `movement` | | `low` | `none` | P4: data to end of flight; P4 SS ends with long gap |
+| C5 | `c5_walk_end.json` | walk | `normal` | `movement` | | `low` | `none` | Same as P5 |
+| C6 | `c6_flight_sink_flight.json` | flight, sink_strong, flight | `normal` | `movement` | | `low` | `none` | P6: flight at window end |
+| C7 | `c7_flight_active.json` | flight | `normal` | `movement` | | `low` | `none` | P7: active flight at end |
+| C8 | `c8_still_only.json` | still | `watch` | `standstill` | | `high` | `review` | P8: `standstill` not `no_data` |
+| C9 | `c9_gap_only.json` | gap | `watch` | `no_data` | | `high` | `review` | Same as P9 |
+| C10 | `c10_flight_gap_flight.json` | flight, gap, flight | `normal` | `movement` | | `low` | `none` | Same as P10 |
+| C11 | `c11_thermal_circle_flight.json` | flight | `normal` | `movement` | | `low` | `none` | P11: flight to window end |
+| C12 | `c12_sink_strong_spiral.json` | sink_strong | `normal` | `movement` | | `low` | `none` | P12: spiral still in progress; P12 SS tail is gap |
+| C13 | `c13_sink_between_flight.json` | flight, sink_strong, flight | `normal` | `movement` | | `low` | `none` | P13: ends in flight |
+| C14 | `c14_no_sink_without_alt.json` | flight | `normal` | `movement` | | `low` | `none` | P14: flight to window end |
+| C15 | `c15_walk_headwind.json` | walk | `normal` | `movement` | | `low` | `none` | Same as P15 |
+| C16 | `c16_gps_jump_gap.json` | still, gap, still | `watch` | `standstill` | | `high` | `review` | P16: tail ends `still`; P16 SS adds trailing gap → `no_data` |
+| C17 | `c17_flight_still_imok_fresh.json` | flight, still | `normal` | `movement` | `imok` | `low` | `none` | P17: `imok.t` placed in still tail (no long post-still gap) |
+| C18 | `c18_flight_still_imok_stale.json` | flight, still | `watch` | `standstill` | | `high` | `review` | P18: stale `imok`; P18 SS indicator `no_data` from trailing gap |
+
+`ca7_single_object.json` is checked only for file shape (single I1 object). The track inside mirrors `a7_single_object.json` with `pipeline` `"cs"` and a window trimmed to the last point.
+
+The full suite lives in `i1_cs_fixtures/`.
 
 ## Licence
 

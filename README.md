@@ -97,9 +97,10 @@ Requirements: **PHP 8.0 or newer**.
 git clone https://github.com/p-a-w/paragliding-safety-framework.git
 cd paragliding-safety-framework
 php analyze_i1_ss.php --self-test
+php analyze_i1_cs.php --self-test
 ```
 
-The final line should be `self-test ok`. To inspect the command-line options, run `php analyze_i1_ss.php --help`. The analyser accepts an I1-SS JSON input file and writes an I2 JSON result; see [CONCEPT.md](CONCEPT.md) and the synthetic fixtures for examples.
+The final line should be `self-test ok`. To inspect the command-line options, run `php analyze_i1_ss.php --help` or `php analyze_i1_cs.php --help`. The analysers accept I1-SS / I1-CS JSON input and write I2 JSON results; see [CONCEPT.md](CONCEPT.md) and the synthetic fixtures for examples.
 
 ## How you can contribute
 
