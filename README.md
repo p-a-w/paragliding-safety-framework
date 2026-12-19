@@ -6,7 +6,7 @@ The Paragliding Safety Framework (PGSF) analyses recent flight-tracking data and
 
 PGSF is **not a tracking app**. It does not confirm or rule out an accident; it provides an additional signal for human review.
 
-> **Project status:** early public development. The current implementation is server-side and focuses on non-acro paragliding. It has not been certified as a safety system and must not be used as the sole basis for rescue or emergency decisions.
+> **Project status:** early public development. The current implementation focuses on non-acro paragliding. It has not been certified as a safety system and must not be used as the sole basis for rescue or emergency decisions.
 
 ## Why this project exists
 
@@ -61,10 +61,12 @@ These levels are **indications, not diagnoses**. `watch` does not mean that an a
 
 This repository contains:
 
-- **I1-SS** — the input contract for one pilot's track window, with optional fields such as ground speed and an `I'm OK` timestamp;
+- **I1-SS** and **I1-CS** — the input contracts for server-side and client-side analysis;
 - **I2** — the output contract, including level, indicators, uncertainty and action class;
-- **SS Analysis** — a stateless PHP command-line tool that reads I1 and writes I2;
+- **SS Analysis** — a stateless PHP command-line tool that reads I1-SS and writes I2;
 - **Synthetic fixtures** — sample inputs and expected results used by the self-test.
+
+The CS contracts and analysis logic are defined in CONCEPT.md, but a reference implementation does not yet exist.
 
 The analysis is deliberately stateless: it reads input and produces output. It does not need a database or a connection to a tracking platform.
 
@@ -74,15 +76,16 @@ The repository does **not** contain tracking apps, live maps, race backends, pla
 
 | Component | Current version / status |
 |---|---|
-| Input contract | I1-SS 1.2 |
+| Input contract (SS) | I1-SS 2.0 |
+| Input contract (CS) | I1-CS 2.0 (defined in CONCEPT.md) |
 | Output contract | I2 0.1 |
-| Stage 1 — movement trace | `ss-stage1-v0.2` |
-| Stage 2 — judgement | `ss-v0.2` |
+| Stage 1 — movement trace (SS) | `ss-stage1-v0.2` |
+| Stage 2 — judgement (SS) | `ss-v0.2` |
 | Execution | Server-side, stateless PHP CLI |
 
 The default observation window is 5 minutes, but its length is supplied in the input package and is not hard-coded in the analysis.
 
-The current implementation does not determine height above ground, interpret terrain or local context, or use data from nearby pilots. Acro flight is outside the current scope. Client-side analysis, IMU data such as acceleration or rotation, and a complete personal emergency-contact service are **not implemented**. They are possible future directions, not current features.
+The current implementation does not determine height above ground, interpret terrain or local context, or use data from nearby pilots. Acro flight is outside the current scope. A client-side reference implementation does not yet exist. IMU data and a complete personal emergency-contact service remain future topics.
 
 For the exact input and output fields, analysis rules, limitations and test cases, see [CONCEPT.md](CONCEPT.md).
 

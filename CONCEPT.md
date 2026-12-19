@@ -22,24 +22,24 @@ I1 and I2 are contracts (fields, units, versions, missing-value rules). They are
 
 Analysis is one module, not two products. Stage 1 and Stage 2 are its internal steps. Data hands over I1. Alarm receives I2. Neither sees the stages.
 
-Server-side (SS) and a future client-side (CS) pipeline share the idea. They are not clones. CS would see denser device data. SS sees a thinned, delayed track window. The same event may be `watch` on the server and something else on a device. That is expected.
+Server-side (SS) and client-side (CS) pipelines share the same idea. They are not clones. CS sees denser device data. SS sees a thinned, delayed track window. The same event may be `watch` on the server and something else on a device. That is expected.
 
 ## What this repository owns
 
-- I1-SS 2.0
+- I1-SS 2.0 and I1-CS 2.0
 - I2 fields 0.1
-- SS-Analysis: file in, file out, no database (`analyze_i1_ss.php`)
-- Synthetic fixtures and the expectations checked by `--self-test`
+- Analysis contracts and logic for both server-side (SS) and client-side (CS) pipelines
+- Synthetic fixtures for both pipelines
 
-Not here: tracking apps, live maps, race backends, databases, credentials, personal flight or user data, data adapters, alarm adapters.
+Not here: tracking apps, live maps, race backends, databases, credentials, personal flight or user data, data adapters, or alarm adapters.
 
-Not started: I1-CS, IMU, nearby-pilot summaries, client analysis.
+The repository contains contracts, analysis logic, and a reference implementation for the server-side pipeline (PHP CLI). A client-side reference implementation does not yet exist.
 
 ## Rules that apply to both contracts
 
 - Unknown fields are ignored.
 - A missing value is omitted. Never write it as `0`.
-- A new optional field is a 1.x bump. A rename, a unit change, or a new required field is 2.0.
+- Versioning follows semantic rules: backward-compatible additions (new optional fields) increase the minor version; breaking changes increase the major version. The current contracts are at major version 2.0.
 - No real names, phone numbers, or other people's tracks.
 - `session_id` is an opaque string. Analysis does not interpret it.
 - One package is one session and one window. Input may be one JSON object or an array of objects. Output is always an array of I2 objects, same order.
@@ -48,6 +48,8 @@ Not started: I1-CS, IMU, nearby-pilot summaries, client analysis.
 Default window length is **5 minutes** (`duration_s` 300). Analysis reads the length from the package. It does not hard-code it.
 
 Times are absolute Unix seconds. Not deltas from `end_unix`.
+
+## Server-side pipeline (SS)
 
 ## I1-SS
 
@@ -140,10 +142,10 @@ Stage 2 is the second step inside Analysis. It reads the Stage 1 segments and op
 
 Goal of this slice is not "crash while hiking".
 
-1. If the last segment is `gap` and `duration_s <= 60`, ignore it for the judgement (upload delay). It stays in the Stage 1 trace. Interior gaps stay relevant.
+1. If the last segment is `gap` and its own `duration_s <= 60`, ignore it for the judgement (upload delay). It stays in the Stage 1 trace. Interior gaps stay relevant. `window.duration_s` is not used for this check.
 2. Coalesce the remaining trailing `still` and `gap` segments into one inactive tail. Order does not matter.
 3. The last active phase is the last `flight`, `walk`, or `sink_strong` before that tail. If there is none, the rest of the window was inactive.
-4. `imok.t` counts only when it lies in that tail, including a trailing gap that step 1 ignored.
+4. `imok.t` counts only when it lies in that tail, including a trailing gap that step 1 ignored. An `imok` in the inactive tail **can** downgrade a `critical_suspect` to `normal` (classic case: strong sink followed by stillness, then the pilot confirms they are okay).
 
 | After the steps above | level | indicators | modifiers | uncertainty | action_class |
 |---|---|---|---|---|---|
@@ -168,8 +170,8 @@ One object per session. Analysis does not know alarm channels.
 | Field | Required | Meaning |
 |---|---|---|
 | `i2_version` | yes | `"0.1"` |
-| `pipeline` | yes | `"ss"` |
-| `algo_version` | yes | `"ss-v0.2"` |
+| `pipeline` | yes | `"ss"` or `"cs"` |
+| `algo_version` | yes | Algorithm version that produced the result (e.g. `ss-v0.2` or `cs-v0.1`) |
 | `session_id` | yes | Copied from I1, not interpreted |
 | `window.end_unix`, `window.duration_s` | yes | Copied from I1 |
 | `level` | yes | `normal`, `watch`, `warning`, or `critical_suspect` |
@@ -272,6 +274,121 @@ php analyze_i1_ss.php --in=path/to/i1.json --verbose
 ```
 
 `--self-test` prints `self-test ok` and exits 0 when P1–P18 and the single-object load match this document.
+
+## Client-side pipeline (CS) – Version 1.0 (preliminary)
+
+This section documents the intended shape of the client-side analysis for the first version. It is deliberately kept close to the server-side pipeline.
+
+**Key decisions for V1.0 CS:**
+- Same default window length: 5 minutes (`duration_s` 300).
+- `pipeline` value is `"cs"`.
+- `i1_version` stays at `"2.0"` (no new major version for the first CS slice).
+- The I2 schema is identical for both pipelines. The values of `pipeline` and `algo_version` are pipeline-specific. No separate I2-CS schema.
+- Point structure is identical to I1-SS. No `horizontal_accuracy` (or similar) field in I1-CS — bad fixes are filtered already in the data generation step (same behaviour as the current app).
+- No trailing gap handling: the client always knows whether fresh position data is still arriving. The 60-second “ignore short trailing gap” rule from Stage 2 therefore does not apply.
+- `imok` **is** part of I1-CS (same structure and rules as in I1-SS). It is already foreseen in the contract even though the client-side UI elements ("Bist du ok?" popup, tap handling) and the transmission of the value are not yet implemented. The CS analysis should already be able to process an `imok` value if present.
+- Acceleration / IMU fields are **not** part of I1-CS in V1.0. They are left for later versions.
+- Stage 1 and Stage 2 logic remain the same where possible. The only structural simplification is the absence of the trailing-gap case.
+
+**Roadmap / Future directions**
+- Medium term: acceleration / IMU data (exact consolidation level still open — e.g. max magnitude per window vs. full series).
+- Longer term: possible additional sensors (barometer etc.) only if they prove useful.
+
+The I1-CS contract and the CS analysis logic are already defined in this document.
+
+## I1-CS
+
+`i1_version` is `"2.0"`. `pipeline` is `"cs"`. `speed_kmh` and `imok` are optional. Omit them when unknown.
+
+| Field | Required | Meaning |
+|-------|----------|---------|
+| `i1_version` | yes | `"2.0"` |
+| `pipeline` | yes | `"cs"` |
+| `session_id` | yes | Opaque string |
+| `window.end_unix` | yes | Right edge of the window, Unix seconds |
+| `window.duration_s` | yes | Window length in seconds |
+| `points` | yes | Ascending list, only inside `[end_unix − duration_s, end_unix]` |
+| `points[].t` | yes | Unix seconds, absolute |
+| `points[].lat`, `points[].lng` | yes | WGS84 decimal degrees |
+| `points[].alt_m` | no | Metres. Omit if unknown |
+| `points[].speed_kmh` | no | Ground speed, km/h. Omit if unknown |
+| `imok` | no | Last known I'm OK for this session. Omit the key if there is none |
+| `imok.t` | yes, if `imok` is present | Unix seconds, absolute. May be before the window |
+
+I'm OK is data, not an alarm override. Analysis Stage 1 does not read it. Analysis Stage 2 may only downgrade. No statement is not evidence of an accident. One object, not a list. No location on the tap.
+
+Not in this slice: course, horizontal accuracy, height above ground, nearby pilots, IMU. Do not send those as empty keys.
+
+```json
+{
+  "i1_version": "2.0",
+  "pipeline": "cs",
+  "session_id": "example",
+  "window": { "end_unix": 1710000600, "duration_s": 300 },
+  "points": [
+    { "t": 1710000000, "lat": 46.82101, "lng": 8.40212, "speed_kmh": 28 }
+  ]
+}
+```
+
+With I'm OK. Without a statement, omit `imok`:
+
+```json
+{
+  "i1_version": "2.0",
+  "pipeline": "cs",
+  "session_id": "example",
+  "window": { "end_unix": 1710000600, "duration_s": 300 },
+  "points": [
+    { "t": 1710000000, "lat": 46.82101, "lng": 8.40212, "speed_kmh": 28 }
+  ],
+  "imok": { "t": 1710000500 }
+}
+```
+
+## Analysis — Stage 1 — movement trace (CS)
+
+Stage 1 for the client-side pipeline uses the same movement labels and thresholds as the server-side implementation (`ss-stage1-v0.2` / `cs-stage1-v0.1`).
+
+The main difference is the absence of the trailing gap:
+
+- Leading gap and interior gaps (including jumps ≥ 400 m) are handled exactly as on the server side.
+- There is **no trailing gap** concept on the client. The device always knows whether fresh GPS data is still arriving. Therefore the rule “ignore trailing gap ≤ 60 s” does not apply.
+- All other Stage 1 rules (speed thresholds, sink detection, minimum phase durations, priority order) remain unchanged.
+
+## Analysis — Stage 2 — judgement (CS)
+
+Stage 2 for CS is intentionally kept very close to the server-side logic (`ss-v0.2` / `cs-v0.1`).
+
+Key differences and simplifications:
+
+- Because there is no trailing gap on the client, the 60-second “ignore short trailing gap” rule from Step 1 of the SS judgement is removed.
+- The coalescence of an inactive tail and the determination of the last active phase stay the same.
+- `imok.t` is evaluated exactly as on the server side (only counts if it lies in the inactive tail).
+- The resulting level / indicators / uncertainty / action_class table is identical to the server-side table.
+
+All other rules (`warning` level remains unused in this slice, etc.) apply unchanged.
+
+## CS Fixtures (preliminary)
+
+Because the client-side pipeline has no trailing gap, many SS fixtures produce different results on CS. The table below shows a reduced, preliminary set of CS fixtures that highlight the relevant differences.
+
+The columns and meaning are the same as in the SS fixture table.
+
+| ID | Stage 1 labels | level | indicators | modifiers | uncertainty | action_class | Notes (CS vs SS) |
+|----|----------------|-------|------------|-----------|-------------|--------------|------------------|
+| C1 | flight, still | `watch` | `standstill` | | `high` | `review` | No trailing gap → still after flight is `watch` (same as SS with long gap) |
+| C2 | flight, sink_strong, still | `critical_suspect` | `standstill` | | `medium` | `escalate` | Sink followed by stillness (no gap) |
+| C3 | flight | `normal` | `movement` | | `low` | `none` | Active flight at end of window → normal |
+| C4 | still | `watch` | `standstill` | | `high` | `review` | Entire window still, no active phase |
+| C5 | walk, still | `normal` | `movement` | | `low` | `none` | Walk then pause |
+| C6 | flight, sink_strong, flight | `normal` | `movement` | | `low` | `none` | Flight resumes after short sink |
+| C7 | flight, gap, flight | `normal` | `movement` | | `low` | `none` | Interior gap, flight continues |
+| C8 | flight, still, gap | `watch` | `standstill` | | `high` | `review` | Gap after still (interior gap relevant) |
+| C9 | flight, still | `normal` | `movement` | `imok` | `low` | `none` | `imok` in inactive tail |
+| C10 | flight, still | `watch` | `standstill` | | `high` | `review` | Same as C1, but `imok` before the inactive phase |
+
+These fixtures are preliminary. A full CS fixture suite can be derived later from the SS P1–P18 cases by removing the trailing-gap dimension.
 
 ## Licence
 
