@@ -24,6 +24,22 @@ Analysis is one module, not two products. Stage 1 and Stage 2 are its internal s
 
 Server-side (SS) and client-side (CS) pipelines share the same idea. They are not clones. CS sees denser device data. SS sees a thinned, delayed track window. The same event may be `watch` on the server and something else on a device. That is expected.
 
+## What belongs in I1
+
+I1 is evidence about the pilot's current state, not a rescue dossier.
+
+| In I1 | Not in I1 or I2 |
+|---|---|
+| Track, speed, altitude | Names, phone numbers, ICE contacts |
+| Last self-report (`imok`) | Map or live-tracking URLs, SMS text, recipients |
+| | Who to call, alarm channels, medical history |
+
+Test: would another platform need the same value to form the same health judgement? If yes, it belongs in I1. If it is only needed to notify someone, it belongs in Alarm.
+
+A self-report is data, like GPS. This slice encodes a positive I'm-OK as the presence of `imok.t`. Analysis Stage 2 applies it and may only downgrade. Alarm must not re-interpret the track by combining a GPS-only I2 with a side-channel check-in. Alarm may still act immediately on a local tap (latency) and may debounce a local prompt without writing that tap into I1-CS. The server window still needs the last statement in I1-SS.
+
+Identity stays out. `session_id` is opaque. I2 is the judgement, not a contact sheet. Last position is already in `points`.
+
 ## What this repository owns
 
 - I1-SS 2.0 and I1-CS 2.0
@@ -70,9 +86,9 @@ Times are absolute Unix seconds. Not deltas from `end_unix`.
 | `imok` | no | Last known I'm OK for this session. Omit the key if there is none |
 | `imok.t` | yes, if `imok` is present | Unix seconds, absolute. May be before the window |
 
-I'm OK is data, not an alarm override. Data passes the last known statement and does not drop it for being old. Analysis Stage 1 does not read it. Analysis Stage 2 may only downgrade. No statement is not evidence of an accident. One object, not a list. No location on the tap.
+I'm OK is data, not an alarm override. Data passes the last known statement and does not drop it for being old. Analysis Stage 1 does not read it. Analysis Stage 2 may only downgrade. No statement is not evidence of an accident. One object, not a list. No location on the tap. Presence of `imok` means OK. See [What belongs in I1](#what-belongs-in-i1).
 
-Not in this slice: course, horizontal accuracy, height above ground, nearby pilots, IMU. Do not send those as empty keys.
+Not in this slice: course, horizontal accuracy, height above ground, nearby pilots, IMU, names, phone numbers, or alarm-channel fields. Do not send those as empty keys.
 
 ```json
 {
@@ -165,7 +181,7 @@ An earlier active phase does not count. There is no other expiry for `imok`. `wa
 
 ## I2 0.1
 
-One object per session. Analysis does not know alarm channels.
+One object per session. Analysis does not know alarm channels. I2 does not carry names, phone numbers, or URLs.
 
 | Field | Required | Meaning |
 |---|---|---|
@@ -286,7 +302,7 @@ This section documents the intended shape of the client-side analysis for the fi
 - The I2 schema is identical for both pipelines. The values of `pipeline` and `algo_version` are pipeline-specific. No separate I2-CS schema.
 - Point structure is identical to I1-SS. No `horizontal_accuracy` (or similar) field in I1-CS — bad fixes are filtered already in the data generation step (same behaviour as the current app).
 - No trailing gap handling: the client always knows whether fresh position data is still arriving. The 60-second “ignore short trailing gap” rule from Stage 2 therefore does not apply.
-- `imok` **is** part of I1-CS (same structure and rules as in I1-SS). It is already foreseen in the contract even though the client-side UI elements ("Bist du ok?" popup, tap handling) and the transmission of the value are not yet implemented. The CS analysis should already be able to process an `imok` value if present.
+- `imok` **is** part of I1-CS (same structure and rules as in I1-SS). Omit the key when Data has no statement. A device Alarm may debounce a local check-in without writing it into I1-CS; that does not remove the field from the contract. The CS analysis must already process `imok` if present.
 - Acceleration / IMU fields are **not** part of I1-CS in V1.0. They are left for later versions.
 - Stage 1 and Stage 2 logic remain the same where possible. The only structural simplification is the absence of the trailing-gap case.
 
@@ -311,9 +327,9 @@ The I1-CS contract and the CS analysis logic (v1.0) are defined in this document
 | `imok` | no | Last known I'm OK for this session. Omit the key if there is none |
 | `imok.t` | yes, if `imok` is present | Unix seconds, absolute. May be before the window |
 
-I'm OK is data, not an alarm override. Analysis Stage 1 does not read it. Analysis Stage 2 may only downgrade. No statement is not evidence of an accident. One object, not a list. No location on the tap.
+I'm OK is data, not an alarm override. Analysis Stage 1 does not read it. Analysis Stage 2 may only downgrade. No statement is not evidence of an accident. One object, not a list. No location on the tap. Presence of `imok` means OK. See [What belongs in I1](#what-belongs-in-i1).
 
-Not in this slice: course, horizontal accuracy, height above ground, nearby pilots, IMU. Do not send those as empty keys.
+Not in this slice: course, horizontal accuracy, height above ground, nearby pilots, IMU, names, phone numbers, or alarm-channel fields. Do not send those as empty keys.
 
 ```json
 {
