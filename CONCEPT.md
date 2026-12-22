@@ -28,11 +28,11 @@ Server-side (SS) and client-side (CS) pipelines share the same idea. They are no
 
 I1 is evidence about the pilot's current state, not a rescue dossier.
 
-| In I1 | Not in I1 or I2 |
-|---|---|
-| Track, speed, altitude | Names, phone numbers, ICE contacts |
-| Last self-report (`imok`) | Map or live-tracking URLs, SMS text, recipients |
-| | Who to call, alarm channels, medical history |
+| In I1                               | Not in I1 or I2                                 |
+| ----------------------------------- | ----------------------------------------------- |
+| Track, speed, altitude              | Names, phone numbers, ICE contacts              |
+| Last self-report (`imok`) - only SS | Map or live-tracking URLs, SMS text, recipients |
+|                                     | Who to call, alarm channels, medical history    |
 
 Test: would another platform need the same value to form the same health judgement? If yes, it belongs in I1. If it is only needed to notify someone, it belongs in Alarm.
 
@@ -42,7 +42,7 @@ Identity stays out. `session_id` is opaque. I2 is the judgement, not a contact s
 
 ## What this repository owns
 
-- I1-SS 2.0 and I1-CS 2.0
+- I1-SS 2.0+2.1 and I1-CS 2.0
 - I2 fields 0.1
 - Analysis contracts and logic for both server-side (SS) and client-side (CS) pipelines
 - Synthetic fixtures for both pipelines
@@ -69,11 +69,11 @@ Times are absolute Unix seconds. Not deltas from `end_unix`.
 
 ## I1-SS
 
-`i1_version` is `"2.0"`. Version 2.0 removes the unused required field `last_fix_before_window` from 1.2; feeders must not send it (unknown fields are ignored). `speed_kmh` and `imok` are optional. Omit them when unknown.
+`i1_version` is `"2.0"` or `"2.1"`. Version 2.0 removes the unused required field `last_fix_before_window` from 1.2; feeders must not send it (unknown fields are ignored). Version 2.1 adds optional `imok.ok` (JSON boolean; omit means OK). `speed_kmh` and `imok` are optional. Omit them when unknown.
 
 | Field | Required | Meaning |
 |---|---|---|
-| `i1_version` | yes | `"2.0"` |
+| `i1_version` | yes | `"2.0"` or `"2.1"` |
 | `pipeline` | yes | `"ss"` |
 | `session_id` | yes | Opaque string |
 | `window.end_unix` | yes | Right edge of the window, Unix seconds |
@@ -85,8 +85,9 @@ Times are absolute Unix seconds. Not deltas from `end_unix`.
 | `points[].speed_kmh` | no | Ground speed, km/h. Omit if unknown |
 | `imok` | no | Last known I'm OK for this session. Omit the key if there is none |
 | `imok.t` | yes, if `imok` is present | Unix seconds, absolute. May be before the window |
+| `imok.ok` | no | JSON boolean `true` or `false`. Omit or `true`: OK (Stage 2 may downgrade). `false`: not OK (Stage 2 always escalates). Must be a JSON boolean, not `0`/`1` |
 
-I'm OK is data, not an alarm override. Data passes the last known statement and does not drop it for being old. Analysis Stage 1 does not read it. Analysis Stage 2 may only downgrade. No statement is not evidence of an accident. One object, not a list. No location on the tap. Presence of `imok` means OK. See [What belongs in I1](#what-belongs-in-i1).
+I'm OK is data, not an alarm override. Data passes the last known statement and does not drop it for being old. Analysis Stage 1 does not read it. Analysis Stage 2 may only downgrade when `imok.ok` is omitted or `true`. `imok.ok` `false` always escalates. No statement is not evidence of an accident. One object, not a list. No location on the tap. Presence of `imok` without `ok` means OK. See [What belongs in I1](#what-belongs-in-i1).
 
 Not in this slice: course, horizontal accuracy, height above ground, nearby pilots, IMU, names, phone numbers, or alarm-channel fields. Do not send those as empty keys.
 
@@ -154,19 +155,21 @@ Other Stage 1 rules:
 
 ## Analysis — Stage 2 — judgement
 
-Stage 2 is the second step inside Analysis. It reads the Stage 1 segments and optional `imok`. It does not change labels. `algo_version` is `ss-v0.2`.
+Stage 2 is the second step inside Analysis. It reads the Stage 1 segments and optional `imok`. It does not change labels. `algo_version` is `ss-v0.3`.
 
 Goal of this slice is not "crash while hiking".
 
 1. If the last segment is `gap` and its own `duration_s <= 60`, ignore it for the judgement (upload delay). It stays in the Stage 1 trace. Interior gaps stay relevant. `window.duration_s` is not used for this check.
 2. Coalesce the remaining trailing `still` and `gap` segments into one inactive tail. Order does not matter.
 3. The last active phase is the last `flight`, `walk`, or `sink_strong` before that tail. If there is none, the rest of the window was inactive.
-4. `imok.t` counts only when it lies in that tail, including a trailing gap that step 1 ignored. An `imok` in the inactive tail **can** downgrade a `critical_suspect` to `normal` (classic case: strong sink followed by stillness, then the pilot confirms they are okay).
+4. If `imok` is present and `imok.ok` is `false`, emit NOTOK: `critical_suspect`, `modifiers` `["notok"]`, uncertainty `low`, `action_class` `escalate`, regardless of tail or last active phase. Indicators follow the GPS table below as if there were no `imok`. Inactive tail empty → `movement`.
+5. Otherwise, `imok.t` counts only when it lies in that tail, including a trailing gap that step 1 ignored. An OK statement (`imok.ok` omitted or `true`) in the inactive tail **can** downgrade a `critical_suspect` to `normal` (classic case: strong sink followed by stillness, then the pilot confirms they are okay). “May only downgrade” applies only when `imok.ok` is omitted or `true`.
 
 | After the steps above | level | indicators | modifiers | uncertainty | action_class |
 |---|---|---|---|---|---|
+| `imok.ok` `false` | `critical_suspect` | GPS table (empty tail → `movement`) | `["notok"]` | `low` | `escalate` |
 | Inactive tail empty | `normal` | `movement` | `[]` | `low` | `none` |
-| `imok` in the inactive tail | `normal` | `movement` | `["imok"]` | `low` | `none` |
+| OK `imok` in the inactive tail | `normal` | `movement` | `["imok"]` | `low` | `none` |
 | No active phase, tail ends `gap` | `watch` | `no_data` | `[]` | `high` | `review` |
 | No active phase, tail ends `still` | `watch` | `standstill` | `[]` | `high` | `review` |
 | Last active `walk` | `normal` | `movement` | `[]` | `low` | `none` |
@@ -192,7 +195,7 @@ One object per session. Analysis does not know alarm channels. I2 does not carry
 | `window.end_unix`, `window.duration_s` | yes | Copied from I1 |
 | `level` | yes | `normal`, `watch`, `warning`, or `critical_suspect` |
 | `indicators` | yes | Subset of `no_data`, `standstill`, `movement`. This slice sets exactly one |
-| `modifiers` | yes | List, may be empty. This slice sets at most `imok` |
+| `modifiers` | yes | List, may be empty. This slice sets at most one of `imok` or `notok` |
 | `uncertainty` | yes | `low`, `medium`, or `high` |
 | `action_class` | yes | `none`, `review`, or `escalate`. Not a channel |
 
@@ -200,7 +203,7 @@ One object per session. Analysis does not know alarm channels. I2 does not carry
 {
   "i2_version": "0.1",
   "pipeline": "ss",
-  "algo_version": "ss-v0.2",
+  "algo_version": "ss-v0.3",
   "session_id": "example",
   "window": { "end_unix": 1710000600, "duration_s": 300 },
   "level": "watch",
@@ -224,7 +227,7 @@ Levels, in short:
 
 Synthetic only. `i1_ss_fixtures/`. No real tracks.
 
-P1–P18 are the checked suite. `--self-test` reads those files and checks the table below. The Stage 1 column is the label list the self-test requires. A trailing `gap` may be present in the trace even when that column omits it. Stage 2 still sees it. Longer than 60 s, the tail ends in `gap`, so the indicator is `no_data`.
+P1–P22 are the checked suite. `--self-test` reads those files and checks the table below. The Stage 1 column is the label list the self-test requires. A trailing `gap` may be present in the trace even when that column omits it. Stage 2 still sees it. Longer than 60 s, the tail ends in `gap`, so the indicator is `no_data`.
 
 | ID | Stage 1 labels | level | indicators | modifiers | uncertainty | action_class | Why it is here |
 |---|---|---|---|---|---|---|---|
@@ -246,6 +249,10 @@ P1–P18 are the checked suite. `--self-test` reads those files and checks the t
 | P16 | still, gap, still | `watch` | `no_data` | | `high` | `review` | 500 m jump is a gap, not flight |
 | P17 | flight, still, gap | `normal` | `movement` | `imok` | `low` | `none` | Same track as P2, `imok.t` in the tail |
 | P18 | flight, still, gap | `watch` | `no_data` | | `high` | `review` | Same track as P2, `imok.t` before the tail |
+| P19 | flight, sink_strong, still, gap | `critical_suspect` | `no_data` | `notok` | `low` | `escalate` | P3 + `imok.ok` `false`, fresh `t` in tail |
+| P20 | flight, sink_strong, still, gap | `critical_suspect` | `no_data` | `notok` | `low` | `escalate` | P3 + stale `imok.ok` `false` (still NOTOK) |
+| P21 | flight, still, gap | `critical_suspect` | `no_data` | `notok` | `low` | `escalate` | P2 + `imok.ok` `false` |
+| P22 | walk, still, gap | `critical_suspect` | `movement` | `notok` | `low` | `escalate` | P1 + `imok.ok` `false` |
 
 `a7_single_object.json` is also checked, but only for file shape. It is one I1 object, not a JSON array. The self-test confirms the CLI accepts that shape and still returns one I2 object. The track inside is not a separate case.
 
@@ -273,13 +280,13 @@ Flagged means at least one window that day is `critical_suspect`. `watch` is not
 | False-positive rate | 4/65 (~6%) |
 | Precision | 2/6 (about 1 in 3 flags was a crash) |
 
-Both known crashes were found. Four other athletes would have been checked as well. Prefer a spare check over a missed crash.
+Both known crashes were found. Four other athletes would have been checked as well. All of them were asked to describe their landings. Two responded and described them as "hot" or "did spiral to loose height quickly".  Two did not respond. Principle: Prefer a spare check over a missed crash.
 
 Two incidents is a small base. Crash tracks are rare, which is why the sample is small, and why zero misses on this day is not a guarantee. The first rule of this file still holds: the framework can hint at a possible emergency. It does not claim to detect or rule out accidents.
 
 Even so, this is an early slice, and the result did not ask anything new of the athletes. From GPS that live tracking already collects, both known crashes were flagged, and 61 of 65 athletes with no crash stayed clear.
 
-## Run
+## Run / Test
 
 PHP 8.0 or newer.
 
@@ -289,18 +296,19 @@ php analyze_i1_ss.php --in=path/to/i1.json --out=path/to/i2.json
 php analyze_i1_ss.php --in=path/to/i1.json --verbose
 ```
 
-`--self-test` prints `self-test ok` and exits 0 when P1–P18 and the single-object load match this document.
+`--self-test` prints `self-test ok` and exits 0 when P1–P22 and the single-object load match this document.
 
 ## Client-side pipeline (CS) – Version 1.0
 
 This section documents the intended shape of the client-side analysis for the first version. It is deliberately kept close to the server-side pipeline.
 
 **Key decisions for V1.0 CS:**
+
 - Same default window length: 5 minutes (`duration_s` 300).
 - `pipeline` value is `"cs"`.
 - `i1_version` stays at `"2.0"` (no new major version for the first CS slice).
 - The I2 schema is identical for both pipelines. The values of `pipeline` and `algo_version` are pipeline-specific. No separate I2-CS schema.
-- Point structure is identical to I1-SS. No `horizontal_accuracy` (or similar) field in I1-CS — bad fixes are filtered already in the data generation step (same behaviour as the current app).
+- Point structure is identical to I1-SS. No `horizontal_accuracy` (or similar) field in I1-CS — bad fixes are filtered already in the data generation step.
 - No trailing gap handling: the client always knows whether fresh position data is still arriving. The 60-second “ignore short trailing gap” rule from Stage 2 therefore does not apply.
 - `imok` **is** part of I1-CS (same structure and rules as in I1-SS). Omit the key when Data has no statement. A device Alarm may debounce a local check-in without writing it into I1-CS; that does not remove the field from the contract. The CS analysis must already process `imok` if present.
 - Acceleration / IMU fields are **not** part of I1-CS in V1.0. They are left for later versions.
@@ -370,7 +378,7 @@ The main difference is the absence of the trailing gap:
 
 ## Analysis — Stage 2 — judgement (CS)
 
-Stage 2 for CS is intentionally kept very close to the server-side logic (`ss-v0.2` / `cs-v0.1`).
+Stage 2 for CS is intentionally kept very close to the server-side logic (`ss-v0.3` / `cs-v0.1`). I1 2.1 `imok.ok` and the NOTOK Stage 2 rule apply to I1-SS only. On the client, I'm OK / not OK is handled in Alarm, not in this analysis slice.
 
 Key differences and simplifications:
 
@@ -385,7 +393,7 @@ All other rules (`warning` level remains unused in this slice, etc.) apply uncha
 
 Synthetic only. `i1_cs_fixtures/`. No real tracks.
 
-C1–C18 are the checked suite for `analyze_i1_cs.php --self-test` (when implemented). Each case is derived from the matching SS fixture P1–P18 by dropping the server upload trailing gap: the window ends on the last GPS point, with `duration_s` shortened so the window left edge is unchanged. Interior gaps and jumps behave like SS. Stage 1 does not emit a trailing `gap` segment on CS.
+C1–C18 are the checked suite for `analyze_i1_cs.php --self-test`. Each case is derived from the matching SS fixture P1–P18 by dropping the server upload trailing gap: the window ends on the last GPS point, with `duration_s` shortened so the window left edge is unchanged. Interior gaps and jumps behave like SS. Stage 1 does not emit a trailing `gap` segment on CS.
 
 Each fixture file is one I1 object (not a JSON array). The SS suite uses an array wrapper for the same tracks; shape loading is covered by `ca7_single_object.json`, analogous to `a7_single_object.json` on SS.
 

@@ -66,7 +66,7 @@ This repository contains:
 - **SS Analysis** — a stateless PHP command-line tool that reads I1-SS and writes I2;
 - **Synthetic fixtures** — sample inputs and expected results used by the self-test.
 
-The CS contracts and analysis logic are defined in CONCEPT.md, but a reference implementation does not yet exist.
+CS analysis is implemented as `analyze_i1_cs.php` with its own fixture suite (`i1_cs_fixtures/`).
 
 The analysis is deliberately stateless: it reads input and produces output. It does not need a database or a connection to a tracking platform.
 
@@ -76,16 +76,17 @@ The repository does **not** contain tracking apps, live maps, race backends, pla
 
 | Component | Current version / status |
 |---|---|
-| Input contract (SS) | I1-SS 2.0 |
-| Input contract (CS) | I1-CS 2.0 (defined in CONCEPT.md) |
+| Input contract (SS) | I1-SS 2.0 + 2.1 |
+| Input contract (CS) | I1-CS 2.0 |
 | Output contract | I2 0.1 |
 | Stage 1 — movement trace (SS) | `ss-stage1-v0.2` |
-| Stage 2 — judgement (SS) | `ss-v0.2` |
-| Execution | Server-side, stateless PHP CLI |
+| Stage 2 — judgement (SS) | `ss-v0.3` |
+| Stage 2 — judgement (CS) | `cs-v0.1` |
+| Execution | Stateless PHP CLI (SS and CS) |
 
 The default observation window is 5 minutes, but its length is supplied in the input package and is not hard-coded in the analysis.
 
-The current implementation does not determine height above ground, interpret terrain or local context, or use data from nearby pilots. Acro flight is outside the current scope. A client-side reference implementation does not yet exist. IMU data and a complete personal emergency-contact service remain future topics.
+The current implementation does not determine height above ground, interpret terrain or local context, or use data from nearby pilots. Acro flight is outside the current scope. IMU data and a complete personal emergency-contact service remain future topics.
 
 For the exact input and output fields, analysis rules, limitations and test cases, see [CONCEPT.md](CONCEPT.md).
 

@@ -2,9 +2,9 @@
 /**
  * Paragliding Safety Framework — server-side I1→I2 analysis (CLI).
  *
- * @version 1.0.3
+ * @version 1.0.4
  *
- * Accepts one I1-SS 2.0 window (JSON) and emits I2 JSON (schema 0.1).
+ * Accepts one I1-SS 2.0 or 2.1 window (JSON) and emits I2 JSON (schema 0.1).
  * Analysis is two stages in one process: Stage 1 labels movement
  * (walk, flight, strong sink, still, gap); Stage 2 writes the judgement
  * (level, indicators, modifiers, uncertainty, action_class).
@@ -25,7 +25,7 @@ if (PHP_SAPI !== 'cli') {
     exit(1);
 }
 
-const ALGO_VERSION = 'ss-v0.2';
+const ALGO_VERSION = 'ss-v0.3';
 const STAGE2_TRAILING_GAP_IGNORE_S = 60;
 /** Default I1-SS window length (seconds) for feeders; analysis always uses package window.duration_s. */
 const DEFAULT_WINDOW_DURATION_S = 300;
@@ -148,8 +148,9 @@ function validate_i1_ss(mixed $pkg): array
     if (!is_array($pkg)) {
         throw new InvalidArgumentException('I1 package must be a JSON object.');
     }
-    if (($pkg['i1_version'] ?? null) !== '2.0') {
-        throw new InvalidArgumentException('Invalid or missing i1_version (expected "2.0").');
+    $i1Version = $pkg['i1_version'] ?? null;
+    if ($i1Version !== '2.0' && $i1Version !== '2.1') {
+        throw new InvalidArgumentException('Invalid or missing i1_version (expected "2.0" or "2.1").');
     }
     if (($pkg['pipeline'] ?? null) !== 'ss') {
         throw new InvalidArgumentException('Invalid or missing pipeline (expected "ss").');
@@ -230,10 +231,16 @@ function validate_i1_ss(mixed $pkg): array
             throw new InvalidArgumentException('imok.t must be integer Unix seconds.');
         }
         $normalizedImok = ['t' => (int) $imokT];
+        if (array_key_exists('ok', $pkg['imok'])) {
+            if (!is_bool($pkg['imok']['ok'])) {
+                throw new InvalidArgumentException('imok.ok must be a JSON boolean.');
+            }
+            $normalizedImok['ok'] = $pkg['imok']['ok'];
+        }
     }
 
     $out = [
-        'i1_version' => '2.0',
+        'i1_version' => $i1Version,
         'pipeline' => 'ss',
         'session_id' => $pkg['session_id'],
         'window' => ['end_unix' => $endUnix, 'duration_s' => $durationS],
@@ -705,27 +712,18 @@ function stage2_analyze_segments(array $segments, int $endUnix, ?int $imokT): ar
  *   inactive_tail_empty: bool,
  *   last_active: ?string,
  *   tail_end_label: ?string,
- *   imok_in_tail: bool
+ *   imok_in_tail: bool,
+ *   imok_notok: bool
  * } $ctx
  * @return array{level: string, indicators: list<string>, modifiers: list<string>, uncertainty: string, action_class: string}
  */
-function stage2_decide(array $ctx): array
+function stage2_gps_decision(array $ctx): array
 {
     if ($ctx['inactive_tail_empty']) {
         return [
             'level' => 'normal',
             'indicators' => ['movement'],
             'modifiers' => [],
-            'uncertainty' => 'low',
-            'action_class' => 'none',
-        ];
-    }
-
-    if ($ctx['imok_in_tail']) {
-        return [
-            'level' => 'normal',
-            'indicators' => ['movement'],
-            'modifiers' => ['imok'],
             'uncertainty' => 'low',
             'action_class' => 'none',
         ];
@@ -784,7 +782,6 @@ function stage2_decide(array $ctx): array
         ];
     }
 
-    // last active flight
     if ($tailEnd === 'still') {
         return [
             'level' => 'watch',
@@ -805,6 +802,54 @@ function stage2_decide(array $ctx): array
 }
 
 /**
+ * @param array{
+ *   ignored_trailing_gap: bool,
+ *   inactive_tail_empty: bool,
+ *   last_active: ?string,
+ *   tail_end_label: ?string,
+ *   imok_in_tail: bool,
+ *   imok_notok: bool
+ * } $ctx
+ * @return array{level: string, indicators: list<string>, modifiers: list<string>, uncertainty: string, action_class: string}
+ */
+function stage2_decide(array $ctx): array
+{
+    if ($ctx['imok_notok']) {
+        $gps = stage2_gps_decision($ctx);
+
+        return [
+            'level' => 'critical_suspect',
+            'indicators' => $gps['indicators'],
+            'modifiers' => ['notok'],
+            'uncertainty' => 'low',
+            'action_class' => 'escalate',
+        ];
+    }
+
+    if ($ctx['inactive_tail_empty']) {
+        return [
+            'level' => 'normal',
+            'indicators' => ['movement'],
+            'modifiers' => [],
+            'uncertainty' => 'low',
+            'action_class' => 'none',
+        ];
+    }
+
+    if ($ctx['imok_in_tail']) {
+        return [
+            'level' => 'normal',
+            'indicators' => ['movement'],
+            'modifiers' => ['imok'],
+            'uncertainty' => 'low',
+            'action_class' => 'none',
+        ];
+    }
+
+    return stage2_gps_decision($ctx);
+}
+
+/**
  * @param list<array{label: string, t_start: int, t_end: int}> $segments Stage 1 segments (unchanged)
  * @return array{i2: array<string, mixed>, stage2_debug: array<string, mixed>}
  */
@@ -813,8 +858,10 @@ function i2_from_stage1(array $i1, array $segments): array
     $endUnix = $i1['window']['end_unix'];
     $durationS = $i1['window']['duration_s'];
     $imokT = isset($i1['imok']['t']) ? (int) $i1['imok']['t'] : null;
+    $imokNotok = isset($i1['imok']) && ($i1['imok']['ok'] ?? true) === false;
 
     $ctx = stage2_analyze_segments($segments, $endUnix, $imokT);
+    $ctx['imok_notok'] = $imokNotok;
     $decision = stage2_decide($ctx);
 
     $i2 = [
@@ -838,6 +885,7 @@ function i2_from_stage1(array $i1, array $segments): array
         'last_active' => $ctx['last_active'],
         'tail_end_label' => $ctx['tail_end_label'],
         'imok_in_tail' => $ctx['imok_in_tail'],
+        'imok_notok' => $ctx['imok_notok'],
     ];
 
     return ['i2' => $i2, 'stage2_debug' => $stage2Debug];
@@ -919,6 +967,10 @@ function self_test_fixture_cases(): array
         'P16' => ['p16_gps_jump_gap.json', ['still', 'gap', 'still'], 'watch', ['no_data'], [], 'high', 'review'],
         'P17' => ['p17_flight_still_gap_imok_fresh.json', ['flight', 'still', 'gap'], 'normal', ['movement'], ['imok'], 'low', 'none'],
         'P18' => ['p18_flight_still_gap_imok_stale.json', ['flight', 'still', 'gap'], 'watch', ['no_data'], [], 'high', 'review'],
+        'P19' => ['p19_flight_sink_still_gap_imok_notok_fresh.json', ['flight', 'sink_strong', 'still', 'gap'], 'critical_suspect', ['no_data'], ['notok'], 'low', 'escalate'],
+        'P20' => ['p20_flight_sink_still_gap_imok_notok_stale.json', ['flight', 'sink_strong', 'still', 'gap'], 'critical_suspect', ['no_data'], ['notok'], 'low', 'escalate'],
+        'P21' => ['p21_flight_still_gap_imok_notok.json', ['flight', 'still', 'gap'], 'critical_suspect', ['no_data'], ['notok'], 'low', 'escalate'],
+        'P22' => ['p22_walk_still_gap_imok_notok.json', ['walk', 'still', 'gap'], 'critical_suspect', ['movement'], ['notok'], 'low', 'escalate'],
     ];
     $list = [];
     foreach ($map as $name => [$file, $labels, $level, $indicators, $modifiers, $uncertainty, $actionClass]) {
@@ -1084,6 +1136,53 @@ function self_test(): int
         if (($p18['imok']['t'] ?? null) !== 1709994000) {
             fwrite(STDERR, "P18 failed: expected imok.t=1709994000\n");
             return 1;
+        }
+        if (array_key_exists('ok', $p17['imok'] ?? [])) {
+            fwrite(STDERR, "P17 failed: imok must omit ok key\n");
+            return 1;
+        }
+        $p19 = load_i1_ss(__DIR__ . '/i1_ss_fixtures/p19_flight_sink_still_gap_imok_notok_fresh.json')[0];
+        if (($p19['i1_version'] ?? null) !== '2.1') {
+            fwrite(STDERR, "P19 failed: expected i1_version=2.1\n");
+            return 1;
+        }
+        if (($p19['imok']['ok'] ?? null) !== false) {
+            fwrite(STDERR, "P19 failed: expected imok.ok=false\n");
+            return 1;
+        }
+        $p19okTrue = validate_i1_ss([
+            'i1_version' => '2.1',
+            'pipeline' => 'ss',
+            'session_id' => 'self-test-imok-ok-true',
+            'window' => ['end_unix' => 1710000600, 'duration_s' => 300],
+            'points' => [['t' => 1710000500, 'lat' => 46.82, 'lng' => 8.4]],
+            'imok' => ['t' => 1710000500, 'ok' => true],
+        ]);
+        $p19omit = validate_i1_ss([
+            'i1_version' => '2.1',
+            'pipeline' => 'ss',
+            'session_id' => 'self-test-imok-omit',
+            'window' => ['end_unix' => 1710000600, 'duration_s' => 300],
+            'points' => [['t' => 1710000500, 'lat' => 46.82, 'lng' => 8.4]],
+            'imok' => ['t' => 1710000500],
+        ]);
+        if (array_key_exists('ok', $p19omit['imok']) || ($p19okTrue['imok']['ok'] ?? null) !== true) {
+            fwrite(STDERR, "imok ok=true/omit pass-through failed\n");
+            return 1;
+        }
+        try {
+            validate_i1_ss([
+                'i1_version' => '2.1',
+                'pipeline' => 'ss',
+                'session_id' => 'x',
+                'window' => ['end_unix' => 100, 'duration_s' => 50],
+                'points' => [['t' => 80, 'lat' => 1.0, 'lng' => 2.0]],
+                'imok' => ['t' => 90, 'ok' => 0],
+            ]);
+            fwrite(STDERR, "imok.ok invalid type must reject\n");
+            return 1;
+        } catch (InvalidArgumentException $ex) {
+            // expected
         }
     } catch (Throwable $ex) {
         fwrite(STDERR, 'imok pass-through failed: ' . $ex->getMessage() . "\n");
