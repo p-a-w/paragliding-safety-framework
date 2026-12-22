@@ -8,7 +8,8 @@
  * Analysis is two stages in one process: Stage 1 labels movement
  * (walk, flight, strong sink, still, gap); Stage 2 writes the judgement
  * (level, indicators, modifiers, uncertainty, action_class).
- * Optional fields such as speed_kmh and imok may be omitted. That is still 2.0.
+ * Optional fields such as speed_kmh may be omitted. That is still 2.0.
+ * imok (I'm OK / NOT OK) is I1-SS only; client Alarm handles tap/prompt locally.
  *
  * Designed as a stateless worker: no database, no HTTP. Intended for cron jobs, batch
  * pipelines, or ad-hoc inspection. Use --verbose for a Stage 1 movement summary on STDERR;
@@ -214,21 +215,6 @@ function validate_i1_cs(mixed $pkg): array
         $normalizedPoints[] = $norm;
     }
 
-    $normalizedImok = null;
-    if (array_key_exists('imok', $pkg) && $pkg['imok'] !== null) {
-        if (!is_array($pkg['imok'])) {
-            throw new InvalidArgumentException('imok must be an object.');
-        }
-        if (!array_key_exists('t', $pkg['imok'])) {
-            throw new InvalidArgumentException('imok missing t.');
-        }
-        $imokT = $pkg['imok']['t'];
-        if (!is_int($imokT) && !(is_numeric($imokT) && (int) $imokT == $imokT)) {
-            throw new InvalidArgumentException('imok.t must be integer Unix seconds.');
-        }
-        $normalizedImok = ['t' => (int) $imokT];
-    }
-
     $out = [
         'i1_version' => '2.0',
         'pipeline' => 'cs',
@@ -236,10 +222,6 @@ function validate_i1_cs(mixed $pkg): array
         'window' => ['end_unix' => $endUnix, 'duration_s' => $durationS],
         'points' => $normalizedPoints,
     ];
-    if ($normalizedImok !== null) {
-        $out['imok'] = $normalizedImok;
-    }
-
     return $out;
 }
 
@@ -622,11 +604,10 @@ function stage2_is_active_label(string $label): bool
  *   ignored_trailing_gap: bool,
  *   inactive_tail_empty: bool,
  *   last_active: ?string,
- *   tail_end_label: ?string,
- *   imok_in_tail: bool
+ *   tail_end_label: ?string
  * }
  */
-function stage2_analyze_segments(array $segments, int $endUnix, ?int $imokT): array
+function stage2_analyze_segments(array $segments, int $endUnix): array
 {
     $work = $segments;
 
@@ -658,17 +639,11 @@ function stage2_analyze_segments(array $segments, int $endUnix, ?int $imokT): ar
         }
     }
 
-    $imokInTail = false;
-    if ($imokT !== null && $tailStart !== null && $imokT >= $tailStart && $imokT <= $endUnix) {
-        $imokInTail = true;
-    }
-
     return [
         'ignored_trailing_gap' => false,
         'inactive_tail_empty' => $inactiveTailEmpty,
         'last_active' => $lastActive,
         'tail_end_label' => $inactiveTailEmpty ? null : $tailEndLabel,
-        'imok_in_tail' => $imokInTail,
     ];
 }
 
@@ -677,8 +652,7 @@ function stage2_analyze_segments(array $segments, int $endUnix, ?int $imokT): ar
  *   ignored_trailing_gap: bool,
  *   inactive_tail_empty: bool,
  *   last_active: ?string,
- *   tail_end_label: ?string,
- *   imok_in_tail: bool
+ *   tail_end_label: ?string
  * } $ctx
  * @return array{level: string, indicators: list<string>, modifiers: list<string>, uncertainty: string, action_class: string}
  */
@@ -689,16 +663,6 @@ function stage2_decide(array $ctx): array
             'level' => 'normal',
             'indicators' => ['movement'],
             'modifiers' => [],
-            'uncertainty' => 'low',
-            'action_class' => 'none',
-        ];
-    }
-
-    if ($ctx['imok_in_tail']) {
-        return [
-            'level' => 'normal',
-            'indicators' => ['movement'],
-            'modifiers' => ['imok'],
             'uncertainty' => 'low',
             'action_class' => 'none',
         ];
@@ -785,9 +749,7 @@ function i2_from_stage1(array $i1, array $segments): array
 {
     $endUnix = $i1['window']['end_unix'];
     $durationS = $i1['window']['duration_s'];
-    $imokT = isset($i1['imok']['t']) ? (int) $i1['imok']['t'] : null;
-
-    $ctx = stage2_analyze_segments($segments, $endUnix, $imokT);
+    $ctx = stage2_analyze_segments($segments, $endUnix);
     $decision = stage2_decide($ctx);
 
     $i2 = [
@@ -810,7 +772,6 @@ function i2_from_stage1(array $i1, array $segments): array
         'ignored_trailing_gap' => $ctx['ignored_trailing_gap'],
         'last_active' => $ctx['last_active'],
         'tail_end_label' => $ctx['tail_end_label'],
-        'imok_in_tail' => $ctx['imok_in_tail'],
     ];
 
     return ['i2' => $i2, 'stage2_debug' => $stage2Debug];
@@ -890,8 +851,6 @@ function self_test_fixture_cases(): array
         'C14' => ['c14_no_sink_without_alt.json', ['flight'], 'normal', ['movement'], [], 'low', 'none'],
         'C15' => ['c15_walk_headwind.json', ['walk'], 'normal', ['movement'], [], 'low', 'none'],
         'C16' => ['c16_gps_jump_gap.json', ['still', 'gap', 'still'], 'watch', ['standstill'], [], 'high', 'review'],
-        'C17' => ['c17_flight_still_imok_fresh.json', ['flight', 'still'], 'normal', ['movement'], ['imok'], 'low', 'none'],
-        'C18' => ['c18_flight_still_imok_stale.json', ['flight', 'still'], 'watch', ['standstill'], [], 'high', 'review'],
     ];
     $list = [];
     foreach ($map as $name => [$file, $labels, $level, $indicators, $modifiers, $uncertainty, $actionClass]) {
@@ -1040,27 +999,6 @@ function self_test(): int
             fwrite(STDERR, $case['name'] . ' failed: ' . $ex->getMessage() . "\n");
             return 1;
         }
-    }
-
-    try {
-        $c2 = load_i1_cs(__DIR__ . '/i1_cs_fixtures/c2_flight_still.json')[0];
-        if (array_key_exists('imok', $c2)) {
-            fwrite(STDERR, "C2 failed: imok must be omitted when Data has no statement\n");
-            return 1;
-        }
-        $c17 = load_i1_cs(__DIR__ . '/i1_cs_fixtures/c17_flight_still_imok_fresh.json')[0];
-        if (($c17['imok']['t'] ?? null) !== 1710000320) {
-            fwrite(STDERR, "C17 failed: expected imok.t=1710000320\n");
-            return 1;
-        }
-        $c18 = load_i1_cs(__DIR__ . '/i1_cs_fixtures/c18_flight_still_imok_stale.json')[0];
-        if (($c18['imok']['t'] ?? null) !== 1709994000) {
-            fwrite(STDERR, "C18 failed: expected imok.t=1709994000\n");
-            return 1;
-        }
-    } catch (Throwable $ex) {
-        fwrite(STDERR, 'imok pass-through failed: ' . $ex->getMessage() . "\n");
-        return 1;
     }
 
     // Inline: short still between two walk runs is absorbed then re-merged to one walk phase.

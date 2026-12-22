@@ -310,7 +310,7 @@ This section documents the intended shape of the client-side analysis for the fi
 - The I2 schema is identical for both pipelines. The values of `pipeline` and `algo_version` are pipeline-specific. No separate I2-CS schema.
 - Point structure is identical to I1-SS. No `horizontal_accuracy` (or similar) field in I1-CS — bad fixes are filtered already in the data generation step.
 - No trailing gap handling: the client always knows whether fresh position data is still arriving. The 60-second “ignore short trailing gap” rule from Stage 2 therefore does not apply.
-- `imok` **is** part of I1-CS (same structure and rules as in I1-SS). Omit the key when Data has no statement. A device Alarm may debounce a local check-in without writing it into I1-CS; that does not remove the field from the contract. The CS analysis must already process `imok` if present.
+- `imok` is **not** part of I1-CS 2.0; it exists only on I1-SS (2.0 / 2.1 with optional `imok.ok`). Local I'm OK / not OK — including after a hard landing and popup — is handled by the Alarm module (low latency, immediate action). Alarm may debounce or escalate without writing a tap into I1-CS and without waiting for CS analysis. Upload still carries the last statement in I1-SS.
 - Acceleration / IMU fields are **not** part of I1-CS in V1.0. They are left for later versions.
 - Stage 1 and Stage 2 logic remain the same where possible. The only structural simplification is the absence of the trailing-gap case.
 
@@ -318,7 +318,7 @@ The I1-CS contract and the CS analysis logic (v1.0) are defined in this document
 
 ## I1-CS
 
-`i1_version` is `"2.0"`. `pipeline` is `"cs"`. `speed_kmh` and `imok` are optional. Omit them when unknown.
+`i1_version` is `"2.0"`. `pipeline` is `"cs"`. `speed_kmh` is optional. Omit it when unknown. Unknown top-level keys (including a mistaken `imok`) are ignored.
 
 | Field | Required | Meaning |
 |-------|----------|---------|
@@ -332,12 +332,8 @@ The I1-CS contract and the CS analysis logic (v1.0) are defined in this document
 | `points[].lat`, `points[].lng` | yes | WGS84 decimal degrees |
 | `points[].alt_m` | no | Metres. Omit if unknown |
 | `points[].speed_kmh` | no | Ground speed, km/h. Omit if unknown |
-| `imok` | no | Last known I'm OK for this session. Omit the key if there is none |
-| `imok.t` | yes, if `imok` is present | Unix seconds, absolute. May be before the window |
 
-I'm OK is data, not an alarm override. Analysis Stage 1 does not read it. Analysis Stage 2 may only downgrade. No statement is not evidence of an accident. One object, not a list. No location on the tap. Presence of `imok` means OK. See [What belongs in I1](#what-belongs-in-i1).
-
-Not in this slice: course, horizontal accuracy, height above ground, nearby pilots, IMU, names, phone numbers, or alarm-channel fields. Do not send those as empty keys.
+Not in I1-CS: `imok` (SS-only; see [What belongs in I1](#what-belongs-in-i1) and client Alarm). Not in this slice: course, horizontal accuracy, height above ground, nearby pilots, IMU, names, phone numbers, or alarm-channel fields. Do not send those as empty keys.
 
 ```json
 {
@@ -348,21 +344,6 @@ Not in this slice: course, horizontal accuracy, height above ground, nearby pilo
   "points": [
     { "t": 1710000000, "lat": 46.82101, "lng": 8.40212, "speed_kmh": 28 }
   ]
-}
-```
-
-With I'm OK. Without a statement, omit `imok`:
-
-```json
-{
-  "i1_version": "2.0",
-  "pipeline": "cs",
-  "session_id": "example",
-  "window": { "end_unix": 1710000600, "duration_s": 300 },
-  "points": [
-    { "t": 1710000000, "lat": 46.82101, "lng": 8.40212, "speed_kmh": 28 }
-  ],
-  "imok": { "t": 1710000500 }
 }
 ```
 
@@ -378,14 +359,14 @@ The main difference is the absence of the trailing gap:
 
 ## Analysis — Stage 2 — judgement (CS)
 
-Stage 2 for CS is intentionally kept very close to the server-side logic (`ss-v0.3` / `cs-v0.1`). I1 2.1 `imok.ok` and the NOTOK Stage 2 rule apply to I1-SS only. On the client, I'm OK / not OK is handled in Alarm, not in this analysis slice.
+Stage 2 for CS follows the GPS-only tail rules of `ss-v0.3` / `cs-v0.1`. `imok`, `imok.ok`, and the NOTOK Stage 2 rule apply to **I1-SS only**. CS Stage 2 never reads I'm OK; the Alarm module handles local tap / popup (including `imok.ok` `false`) outside this slice.
 
 Key differences and simplifications:
 
 - Because there is no trailing gap on the client, the 60-second “ignore short trailing gap” rule from Step 1 of the SS judgement is removed.
 - The coalescence of an inactive tail and the determination of the last active phase stay the same.
-- `imok.t` is evaluated exactly as on the server side (only counts if it lies in the inactive tail).
-- The resulting level / indicators / uncertainty / action_class table is identical to the server-side table.
+- No `imok` / `notok` modifiers from CS analysis (those come from SS Stage 2 or from Alarm on the device).
+- Otherwise the level / indicators / uncertainty / action_class table matches the server-side GPS table for the same tail shape.
 
 All other rules (`warning` level remains unused in this slice, etc.) apply unchanged.
 
@@ -393,7 +374,7 @@ All other rules (`warning` level remains unused in this slice, etc.) apply uncha
 
 Synthetic only. `i1_cs_fixtures/`. No real tracks.
 
-C1–C18 are the checked suite for `analyze_i1_cs.php --self-test`. Each case is derived from the matching SS fixture P1–P18 by dropping the server upload trailing gap: the window ends on the last GPS point, with `duration_s` shortened so the window left edge is unchanged. Interior gaps and jumps behave like SS. Stage 1 does not emit a trailing `gap` segment on CS.
+C1–C16 are the checked suite for `analyze_i1_cs.php --self-test`. Each case is derived from the matching SS fixture P1–P16 by dropping the server upload trailing gap: the window ends on the last GPS point, with `duration_s` shortened so the window left edge is unchanged. Interior gaps and jumps behave like SS. Stage 1 does not emit a trailing `gap` segment on CS. P17–P22 (imok / NOTOK) are SS-only; legacy files `c17` / `c18` in `i1_cs_fixtures/` are not part of the CS self-test.
 
 Each fixture file is one I1 object (not a JSON array). The SS suite uses an array wrapper for the same tracks; shape loading is covered by `ca7_single_object.json`, analogous to `a7_single_object.json` on SS.
 
@@ -415,8 +396,6 @@ Each fixture file is one I1 object (not a JSON array). The SS suite uses an arra
 | C14 | `c14_no_sink_without_alt.json` | flight | `normal` | `movement` | | `low` | `none` | P14: flight to window end |
 | C15 | `c15_walk_headwind.json` | walk | `normal` | `movement` | | `low` | `none` | Same as P15 |
 | C16 | `c16_gps_jump_gap.json` | still, gap, still | `watch` | `standstill` | | `high` | `review` | P16: tail ends `still`; P16 SS adds trailing gap → `no_data` |
-| C17 | `c17_flight_still_imok_fresh.json` | flight, still | `normal` | `movement` | `imok` | `low` | `none` | P17: `imok.t` placed in still tail (no long post-still gap) |
-| C18 | `c18_flight_still_imok_stale.json` | flight, still | `watch` | `standstill` | | `high` | `review` | P18: stale `imok`; P18 SS indicator `no_data` from trailing gap |
 
 `ca7_single_object.json` is checked only for file shape (single I1 object). The track inside mirrors `a7_single_object.json` with `pipeline` `"cs"` and a window trimmed to the last point.
 
