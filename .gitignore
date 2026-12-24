@@ -1,2 +1,5 @@
 # 7-Zip-Archive
 *.7z
+
+# ordner local_only ausschliessen
+local_only/

@@ -27,10 +27,12 @@ if (PHP_SAPI !== 'cli') {
 }
 
 const ALGO_VERSION = 'cs-v0.1';
-const STAGE1_VERSION = 'cs-stage1-v0.1';
+const STAGE1_VERSION = 'cs-stage1-v0.2';
 
 const SPEED_FLIGHT_KMH = 13.0;
 const SPEED_WALK_KMH = 2.0;
+/** Walk phases with bbox extent below this are re-labelled still (GPS jitter). */
+const WALK_MIN_EXTENT_M = 40.0;
 const SINK_STRONG_MPS = -4.0;
 const GAP_INTERIOR_S = 15;
 const MIN_PHASE_S = 15;
@@ -435,6 +437,29 @@ function stage1_enforce_min_phases(array $segments, int $endUnix): array
 }
 
 /**
+ * Re-label compact walk phases as still (implied speed from GPS jitter without real displacement).
+ *
+ * @param list<array{label: string, t_start: int, t_end: int, jump_m: ?float}> $segments
+ * @param list<array{t: int, lat: float, lng: float}> $points
+ * @return list<array{label: string, t_start: int, t_end: int, jump_m: ?float}>
+ */
+function stage1_demote_compact_walk(array $segments, array $points): array
+{
+    foreach ($segments as &$seg) {
+        if ($seg['label'] !== 'walk') {
+            continue;
+        }
+        $segPoints = points_in_time_range($points, $seg['t_start'], $seg['t_end']);
+        if (count($segPoints) < 2 || bbox_extent_m($segPoints) < WALK_MIN_EXTENT_M) {
+            $seg['label'] = 'still';
+        }
+    }
+    unset($seg);
+
+    return stage1_merge_adjacent_labels($segments);
+}
+
+/**
  * Build raw labeled segments for the movement channel.
  *
  * @param list<array{t: int, lat: float, lng: float, alt_m?: float, speed_kmh?: float}> $points
@@ -471,8 +496,9 @@ function stage1_movement_segments(array $points, int $windowStart, int $endUnix)
 
     $merged = stage1_merge_adjacent_labels($raw);
     $enforced = stage1_enforce_min_phases($merged, $endUnix);
+    $merged = stage1_merge_adjacent_labels($enforced);
 
-    return stage1_merge_adjacent_labels($enforced);
+    return stage1_demote_compact_walk($merged, $points);
 }
 
 function stage1_median(array $values): ?float
@@ -851,6 +877,7 @@ function self_test_fixture_cases(): array
         'C14' => ['c14_no_sink_without_alt.json', ['flight'], 'normal', ['movement'], [], 'low', 'none'],
         'C15' => ['c15_walk_headwind.json', ['walk'], 'normal', ['movement'], [], 'low', 'none'],
         'C16' => ['c16_gps_jump_gap.json', ['still', 'gap', 'still'], 'watch', ['standstill'], [], 'high', 'review'],
+        'C17' => ['c17_flight_sink_jitter_still.json', ['flight', 'sink_strong', 'still'], 'critical_suspect', ['standstill'], [], 'medium', 'escalate'],
     ];
     $list = [];
     foreach ($map as $name => [$file, $labels, $level, $indicators, $modifiers, $uncertainty, $actionClass]) {

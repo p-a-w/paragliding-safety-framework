@@ -68,6 +68,8 @@ This repository contains:
 
 CS analysis is implemented as `analyze_i1_cs.php` with its own fixture suite (`i1_cs_fixtures/`).
 
+An **example data adapter for IGC files** lives in `utilities/igc_to_pgsf_i1_cs_dump_batch.php`: it parses a `.igc` track, builds sliding I1-CS 2.0 windows (5 minutes, 1 minute step), runs `analyze_i1_cs.php` in-process, and writes a compact batch log (tab-separated lines plus level/uncertainty pivot). It is a reference for platform adapters, not part of the core analysis contract.
+
 The analysis is deliberately stateless: it reads input and produces output. It does not need a database or a connection to a tracking platform.
 
 The repository does **not** contain tracking apps, live maps, race backends, platform databases, platform-specific data or alarm adapters, personal flight data, or rescue procedures. Those parts remain the responsibility of the platform or organisation integrating PGSF.
@@ -79,7 +81,7 @@ The repository does **not** contain tracking apps, live maps, race backends, pla
 | Input contract (SS) | I1-SS 2.0 + 2.1 |
 | Input contract (CS) | I1-CS 2.0 |
 | Output contract | I2 0.1 |
-| Stage 1 — movement trace (SS) | `ss-stage1-v0.2` |
+| Stage 1 — movement trace (SS) | `ss-stage1-v0.3` |
 | Stage 2 — judgement (SS) | `ss-v0.3` |
 | Stage 2 — judgement (CS) | `cs-v0.1` |
 | Execution | Stateless PHP CLI (SS and CS) |

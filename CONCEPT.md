@@ -132,13 +132,14 @@ Stage 1 is the first step inside Analysis. It does not set `level`. It labels th
 
 Priority, so sink is not swallowed by flight: `gap`, then `sink_strong`, then speed (`flight` / `walk` / `still`).
 
-Frozen thresholds for this slice (`ss-stage1-v0.2`):
+Frozen thresholds for this slice (`ss-stage1-v0.3` / `cs-stage1-v0.2`):
 
 | Constant | Value | Effect |
 |---|---|---|
 | Flight speed | `>= 13` km/h | `flight` |
-| Walk speed | `>= 2` km/h | `walk` |
-| Below that | | `still` |
+| Walk speed | `>= 2` km/h | `walk` (candidate) |
+| Walk min extent | `>= 40` m bbox | merged `walk` re-labelled `still` if the phase bbox is smaller |
+| Below walk speed | | `still` |
 | Strong sink | `<= -4` m/s | `sink_strong`, no upper bound |
 | Interior gap | `dt > 15` s | `gap` |
 | Jump | `>= 400` m between points | `gap` |
@@ -147,11 +148,11 @@ Frozen thresholds for this slice (`ss-stage1-v0.2`):
 
 Other Stage 1 rules:
 
-- Use `speed_kmh` when it is present. Otherwise distance over time. The bounding box never sets the label.
+- Use `speed_kmh` when it is present. Otherwise distance over time. After merge/min-phase, a `walk` phase whose points span less than the walk min extent is re-labelled `still` (GPS jitter without real displacement). The bounding box is not used for `flight` labels.
 - Sink is considered only when the speed label would have been `flight`. Without `alt_m` there are no sink labels.
 - Leading gap: from the window start to the first point. Interior gap: `dt > 15` s, or a jump. Trailing gap: from the last point to `end_unix`, always, even under 15 s. Do not fold a trailing gap into the previous phase.
 - A thermal circle (high speed, small box) is `flight`. A spiral with flight speed and strong sink is `sink_strong`. Headwind cross-country may be labelled `walk`. That is accepted. Height above ground is out of scope.
-- With `--verbose`, each I2 object may include `debug.stage1`: `version` `ss-stage1-v0.2`, `channel` `movement`, `segments[]` with `label`, `t_start`, `t_end`, `duration_s`, `evidence`. Omit missing evidence. Never write it as `0`. Segments cover the window with no holes. STDERR prints one line: `movement: label Ns | …`.
+- With `--verbose`, each I2 object may include `debug.stage1`: `version` `ss-stage1-v0.3` or `cs-stage1-v0.2`, `channel` `movement`, `segments[]` with `label`, `t_start`, `t_end`, `duration_s`, `evidence`. Omit missing evidence. Never write it as `0`. Segments cover the window with no holes. STDERR prints one line: `movement: label Ns | …`.
 
 ## Analysis — Stage 2 — judgement
 
@@ -349,7 +350,7 @@ Not in I1-CS: `imok` (SS-only; see [What belongs in I1](#what-belongs-in-i1) and
 
 ## Analysis — Stage 1 — movement trace (CS)
 
-Stage 1 for the client-side pipeline uses the same movement labels and thresholds as the server-side implementation (`ss-stage1-v0.2` / `cs-stage1-v0.1`).
+Stage 1 for the client-side pipeline uses the same movement labels and thresholds as the server-side implementation (`ss-stage1-v0.3` / `cs-stage1-v0.2`).
 
 The main difference is the absence of the trailing gap:
 
@@ -374,7 +375,7 @@ All other rules (`warning` level remains unused in this slice, etc.) apply uncha
 
 Synthetic only. `i1_cs_fixtures/`. No real tracks.
 
-C1–C16 are the checked suite for `analyze_i1_cs.php --self-test`. Each case is derived from the matching SS fixture P1–P16 by dropping the server upload trailing gap: the window ends on the last GPS point, with `duration_s` shortened so the window left edge is unchanged. Interior gaps and jumps behave like SS. Stage 1 does not emit a trailing `gap` segment on CS. P17–P22 (imok / NOTOK) are SS-only; legacy files `c17` / `c18` in `i1_cs_fixtures/` are not part of the CS self-test.
+C1–C17 are the checked suite for `analyze_i1_cs.php --self-test`. C1–C16 are derived from matching SS fixtures P1–P16 by dropping the server upload trailing gap: the window ends on the last GPS point, with `duration_s` shortened so the window left edge is unchanged. C17 covers flight → strong sink → GPS jitter (no `speed_kmh`) that must stay `still`, not `walk`. Interior gaps and jumps behave like SS. Stage 1 does not emit a trailing `gap` segment on CS. P17–P22 (imok / NOTOK) are SS-only; legacy file `c18` in `i1_cs_fixtures/` is not part of the CS self-test.
 
 Each fixture file is one I1 object (not a JSON array). The SS suite uses an array wrapper for the same tracks; shape loading is covered by `ca7_single_object.json`, analogous to `a7_single_object.json` on SS.
 
