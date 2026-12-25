@@ -44,7 +44,7 @@ The separation is intentional. PGSF does not need to know where the track data c
 
 ## What the current analysis looks for
 
-The current server-side implementation uses a default observation window of **5 minutes**. It identifies movement phases such as flying, strong sink, walking or running, stillness, and missing track data. It then assesses how those phases relate to one another. For example, strong sink followed by stillness or a prolonged loss of track updates is more concerning than a normal pause after walking.
+The current implementation uses a default observation window of **5 minutes**. It identifies movement phases such as flying, strong sink, walking or running, stillness, and missing track data. It then assesses how those phases relate to one another. For example, strong sink followed by stillness or a prolonged loss of track updates is more concerning than a normal pause after walking.
 
 The result includes a level, indicators describing the observed situation, an uncertainty value and an action class (`none`, `review` or `escalate`). The action class is guidance for the integrating platform; it does not trigger an alert by itself.
 
@@ -64,9 +64,8 @@ This repository contains:
 - **I1-SS** and **I1-CS** — the input contracts for server-side and client-side analysis;
 - **I2** — the output contract, including level, indicators, uncertainty and action class;
 - **SS Analysis** — a stateless PHP command-line tool that reads I1-SS and writes I2;
-- **Synthetic fixtures** — sample inputs and expected results used by the self-test.
-
-CS analysis is implemented as `analyze_i1_cs.php` with its own fixture suite (`i1_cs_fixtures/`).
+- **CS Analysis** — a stateless PHP command-line tool that reads I1-CS and writes I2;
+- **Synthetic fixtures** — sample inputs and expected results used by the self-test (SS: `i1_ss_fixtures/`, CS: `i1_cs_fixtures/`)
 
 An **example data adapter for IGC files** lives in `utilities/igc_to_pgsf_i1_cs_dump_batch.php`: it parses a `.igc` track, builds sliding I1-CS 2.0 windows (5 minutes, 1 minute step), runs `analyze_i1_cs.php` in-process, and writes a compact batch log (tab-separated lines plus level/uncertainty pivot). It is a reference for platform adapters, not part of the core analysis contract.
 
