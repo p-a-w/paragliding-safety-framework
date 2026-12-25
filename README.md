@@ -67,7 +67,7 @@ This repository contains:
 - **CS Analysis** — a stateless PHP command-line tool that reads I1-CS and writes I2;
 - **Synthetic fixtures** — sample inputs and expected results used by the self-test (SS: `i1_ss_fixtures/`, CS: `i1_cs_fixtures/`)
 
-An **example data adapter for IGC files** lives in `utilities/igc_to_pgsf_i1_cs_dump_batch.php`: it parses a `.igc` track, builds sliding I1-CS 2.0 windows (5 minutes, 1 minute step), runs `analyze_i1_cs.php` in-process, and writes a compact batch log (tab-separated lines plus level/uncertainty pivot). It is a reference for platform adapters, not part of the core analysis contract.
+An **example data adapter for IGC files** lives in `utilities/igc_to_pgsf_i1_cs_dump_batch.php`. It is a reference for platform adapters, not part of the core analysis contract. See [Try your own IGC file](#try-your-own-igc-file-example-adapter) below.
 
 The analysis is deliberately stateless: it reads input and produces output. It does not need a database or a connection to a tracking platform.
 
@@ -103,6 +103,52 @@ php analyze_i1_cs.php --self-test
 ```
 
 The final line should be `self-test ok`. To inspect the command-line options, run `php analyze_i1_ss.php --help` or `php analyze_i1_cs.php --help`. The analysers accept I1-SS / I1-CS JSON input and write I2 JSON results; see [CONCEPT.md](CONCEPT.md) and the synthetic fixtures for examples.
+
+## Try your own IGC file (example adapter)
+
+If you have a `.igc` flight log and want to see how the **client-side (CS)** analysis would judge overlapping 5-minute windows along the track, use the example utility in `utilities/`. It does **not** upload data anywhere; everything runs locally.
+
+**Requirements:** PHP 8.0 or newer, a clone of this repository, and your own `.igc` file (keep personal tracks off GitHub — see [Incident tracks and test data](#incident-tracks-and-test-data)).
+
+**1. Verify the utility**
+
+```bash
+php utilities/igc_to_pgsf_i1_cs_dump_batch.php --self-test
+```
+
+Expect `self-test ok` on STDERR (no tabular output).
+
+**2. Analyse one flight**
+
+From the repository root:
+
+```bash
+php utilities/igc_to_pgsf_i1_cs_dump_batch.php --igc=/absolute/or/relative/path/to/flight.igc
+```
+
+Optional:
+
+- `--log=/path/to/output.log` — same lines as STDOUT; if omitted, a log file `i1_cs_batch_<session>.log` is created next to the `.igc` file.
+- `--session=my_label` — opaque `session_id` in the synthetic I1 packages (default: filename without `.igc`).
+
+**3. Read the output**
+
+Each window is one tab-separated line:
+
+| Column (in order) | Meaning |
+|---|---|
+| `end_unix` | Right edge of the 5-minute window (Unix seconds, UTC). |
+| `level` | I2 level for that window (`normal`, `watch`, `critical_suspect`, …). |
+| `uncertainty` | I2 uncertainty (`low`, `medium`, `high`). |
+| `indicators` | Comma-separated I2 indicators. |
+| `modifiers` | Comma-separated modifiers, or `-` if none. |
+| (last field) | Stage-1 movement segments (`movement: flying 120s \| …`) for debugging. |
+
+After the lines, a short **pivot** summarizes how many windows fell into each level and uncertainty bucket.
+
+**What this is for:** exploring patterns on a recorded track and understanding how an I1-CS adapter could feed `analyze_i1_cs.php`. **What it is not:** a certified safety check, a live-tracking integration, or proof that an accident did or did not occur. For field-level contracts and analysis rules, use [CONCEPT.md](CONCEPT.md).
+
+Command-line details also appear in `php utilities/igc_to_pgsf_i1_cs_dump_batch.php --help`. [CONCEPT.md](CONCEPT.md) intentionally does not document platform-specific adapters.
 
 ## How you can contribute
 

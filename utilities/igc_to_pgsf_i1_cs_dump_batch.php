@@ -1,9 +1,25 @@
 <?php
 /**
- * CLI: parse an IGC file, slide I1-CS windows (5 min, 1 min step), analyze in-process, compact log + pivot.
- * No per-window JSON on disk (I1 built in memory only; no speed_kmh in points).
+ * IGC → PGSF I1-CS batch utility (example data adapter).
  *
- * Example data adapter for platform-independent .igc tracks → PGSF I1-CS 2.0.
+ * This script is a reference for integrators: it reads a local .igc paragliding track,
+ * converts B-records into I1-CS 2.0 packages, runs the client-side analyser in-process,
+ * and prints a compact timeline (one line per sliding window). It is not part of the
+ * core analysis contract; platforms normally build I1 in their own pipeline.
+ *
+ * Requirements: PHP 8.0+, run from the repository root (or pass paths accordingly).
+ *
+ * Quick start:
+ *   php utilities/igc_to_pgsf_i1_cs_dump_batch.php --self-test
+ *   php utilities/igc_to_pgsf_i1_cs_dump_batch.php --igc=/path/to/flight.igc
+ *
+ * Sliding windows are fixed: 300 s duration, 60 s step (same default as PGSF). I1 JSON
+ * is not written to disk; only the tab-separated log and a summary pivot are emitted.
+ *
+ * Full usage, options, and output columns: run with --help, or see README.md
+ * (“Try your own IGC file”).
+ *
+ * Level and uncertainty meanings: README.md and CONCEPT.md (I2 contract).
  *
  * @version 1.2.0
  */
@@ -35,26 +51,35 @@ final class IgcDumpBatchNullStderrFilter extends php_user_filter
 function igc_dump_batch_help(): void
 {
     $text = <<<'HELP'
+IGC → PGSF I1-CS batch log (example adapter). Run from the repository root.
+
 Usage:
-  php utilities/igc_to_pgsf_i1_cs_dump_batch.php --igc=C:\path\flight.igc
-  php utilities/igc_to_pgsf_i1_cs_dump_batch.php --igc=C:\path\flight.igc --log=C:\temp\i1_cs_batch_flight.log
   php utilities/igc_to_pgsf_i1_cs_dump_batch.php --self-test
+  php utilities/igc_to_pgsf_i1_cs_dump_batch.php --igc=/path/to/flight.igc
+  php utilities/igc_to_pgsf_i1_cs_dump_batch.php --igc=/path/to/flight.igc --log=/path/to/out.log
   php utilities/igc_to_pgsf_i1_cs_dump_batch.php --help
 
 Required (except --self-test / --help):
-  --igc=        Path to a .igc file
+  --igc=        Path to a .igc file (GNSS B-records; HFDTE date in header if possible)
 
 Optional:
-  --log=        write the same lines as STDOUT to this file (parent directory must exist)
-                Default: i1_cs_batch_<session>.log next to the .igc file
+  --log=        Write the same lines as STDOUT to this file (parent directory must exist).
+                Default: i1_cs_batch_<session>.log in the same directory as the .igc file.
   --session=    session_id in each I1 package (default: igc basename without extension)
 
-Window stepping (fixed):
-  duration 300 s, step 60 s; first end_unix = t0 + 300; then +60 s while end_unix <= last B-record time.
+Window stepping (fixed in this utility):
+  duration 300 s, step 60 s; first window ends at t0 + 300 s; then +60 s while end_unix <= last B-record time.
 
-Output:
-  One tab-separated line per window, then pivot summary (windows / level / uncertainty counts).
-  Same content on STDOUT and --log. STDERR: errors only.
+Output (STDOUT and --log; STDERR for errors and self-test status only):
+  One tab-separated line per window:
+    end_unix  level  uncertainty  indicators  modifiers  movement: <stage1 segments>
+  Then a pivot block: window count plus counts per level and uncertainty.
+
+Interpretation of level / uncertainty: see README.md and CONCEPT.md (I2). This log replays
+your track as if a CS pipeline had evaluated overlapping 5-minute windows — useful for
+validation and adapter design, not for automatic rescue decisions.
+
+More context: README.md section "Try your own IGC file (example adapter)".
 HELP;
     fwrite(STDERR, $text . "\n");
 }
