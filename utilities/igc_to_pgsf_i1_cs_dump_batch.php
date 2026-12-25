@@ -5,7 +5,7 @@
  *
  * Example data adapter for platform-independent .igc tracks → PGSF I1-CS 2.0.
  *
- * @version 1.1.0
+ * @version 1.2.0
  */
 
 if (PHP_SAPI !== 'cli') {
@@ -15,12 +15,6 @@ if (PHP_SAPI !== 'cli') {
 
 const IGC_I1_CS_WINDOW_DURATION_S = 300;
 const IGC_I1_CS_WINDOW_STEP_S = 60;
-
-/** Minimum seconds between kept B-records (performance). */
-const IGC_THIN_MIN_INTERVAL_S = 5;
-
-/** Skip when |Δlat| + |Δlng| is below this (≈5 m; same rule as hike-n-fly IGC upload). */
-const IGC_THIN_MIN_LATLNG_SUM = 0.00005;
 
 define('ANALYZE_I1_CS_AS_LIB', true);
 require __DIR__ . '/../analyze_i1_cs.php';
@@ -195,14 +189,14 @@ function igc_parse_b_record(string $entry, string $isoDate, int $dayOffset): arr
  * @param list<string> $lines
  * @return list<array{t: int, lat: float, lng: float, alt_m?: int}>
  */
-function igc_parse_points(array $lines, bool $thin): array
+function igc_parse_points(array $lines): array
 {
     $isoDate = igc_parse_flight_date($lines);
     if ($isoDate === null) {
         throw new InvalidArgumentException('No HFDTE flight date found in IGC header (first 50 lines).');
     }
 
-    $raw = [];
+    $points = [];
     $dayOffset = 0;
     $prevUnix = null;
 
@@ -224,41 +218,16 @@ function igc_parse_points(array $lines, bool $thin): array
             }
         }
         $prevUnix = $point['t'];
-        $raw[] = $point;
+        $points[] = $point;
     }
 
-    if ($raw === []) {
+    if ($points === []) {
         throw new InvalidArgumentException('No valid B-records found in IGC file.');
     }
 
-    usort($raw, static fn (array $a, array $b): int => $a['t'] <=> $b['t']);
+    usort($points, static fn (array $a, array $b): int => $a['t'] <=> $b['t']);
 
-    if (!$thin) {
-        return $raw;
-    }
-
-    $out = [];
-    $lastT = null;
-    $lastLat = null;
-    $lastLng = null;
-    foreach ($raw as $point) {
-        $t = $point['t'];
-        if ($lastT !== null && ($t - $lastT) < IGC_THIN_MIN_INTERVAL_S) {
-            continue;
-        }
-        $lat = $point['lat'];
-        $lng = $point['lng'];
-        if ($lastLat !== null
-            && abs($lat - $lastLat) + abs($lng - $lastLng) < IGC_THIN_MIN_LATLNG_SUM) {
-            continue;
-        }
-        $out[] = $point;
-        $lastT = $t;
-        $lastLat = $lat;
-        $lastLng = $lng;
-    }
-
-    return $out !== [] ? $out : $raw;
+    return $points;
 }
 
 /**
@@ -502,7 +471,7 @@ function igc_dump_batch_self_test(): int
 
     try {
         $lines = igc_read_lines($igcPath);
-        $points = igc_parse_points($lines, true);
+        $points = igc_parse_points($lines);
         if (count($points) < 5) {
             throw new RuntimeException('expected at least 5 points from mini IGC');
         }
@@ -654,7 +623,7 @@ if ($logHandle === false) {
 
 try {
     $igcLines = igc_read_lines($igcPath);
-    $allPoints = igc_parse_points($igcLines, true);
+    $allPoints = igc_parse_points($igcLines);
     $result = igc_dump_batch_run($sessionId, $allPoints);
     igc_dump_batch_emit($result, $logHandle);
 
